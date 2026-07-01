@@ -58,6 +58,17 @@ ADDRESS_RE = re.compile(
 )
 
 
+# Intestazioni fiscali o descrittive che non identificano il punto vendita.
+# Sono trattate come righe generiche anche quando sono le prime dello scontrino.
+GENERIC_STORE_HEADER_PATTERNS = (
+    re.compile(r"^DOCUMENTO\s+COMMERCIALE$", re.IGNORECASE),
+    re.compile(r"^DI\s+VENDITA\s+O\s+PRESTAZIONE$", re.IGNORECASE),
+    re.compile(
+        r"^DOCUMENTO\s+COMMERCIALE\s+DI\s+VENDITA\s+O\s+PRESTAZIONE$",
+        re.IGNORECASE,
+    ),
+)
+
 
 FILENAME_TIMESTAMP_RE = re.compile(r"(?P<date>\d{8})[_-]?(?P<time>\d{6})")
 
@@ -361,6 +372,75 @@ def is_address_line(line: str) -> bool:
     return ADDRESS_RE.search(line) is not None
 
 
+def normalize_metadata_line(line: str) -> str:
+    """Normalizza gli spazi senza alterare il contenuto restituito nel JSON."""
+    return " ".join(line.split())
+
+
+def is_generic_store_header_line(line: str) -> bool:
+    normalized = normalize_metadata_line(line)
+    return any(
+        pattern.fullmatch(normalized) is not None
+        for pattern in GENERIC_STORE_HEADER_PATTERNS
+    )
+
+
+def is_structured_metadata_line(line: str) -> bool:
+    """Riconosce righe di metadati che non sono parte del nome del negozio."""
+    return (
+        is_address_line(line)
+        or PIVA_RE.match(line) is not None
+        or DATETIME_RE.match(line) is not None
+        or DOCUMENT_RE.match(line) is not None
+        or IVA_TOTAL_RE.match(line) is not None
+        or PAYMENT_RE.match(line) is not None
+    )
+
+
+def collect_header_lines(raw_lines: list[str]) -> list[str]:
+    """Raccoglie le righe che precedono il corpo dello scontrino."""
+    header_lines: list[str] = []
+
+    for raw_line in raw_lines:
+        line = raw_line.strip()
+
+        if not line:
+            continue
+
+        if is_probable_receipt_body_line(line):
+            break
+
+        header_lines.append(line)
+
+    return header_lines
+
+
+def is_store_identity_candidate(line: str) -> bool:
+    """Decide se una riga può contribuire all'identità del punto vendita."""
+    if is_generic_store_header_line(line):
+        return False
+
+    if is_separator_line(line) or is_summary_line(line):
+        return False
+
+    if DOK_INFO_LINE_RE.match(line):
+        return False
+
+    if is_structured_metadata_line(line):
+        return False
+
+    return True
+
+
+def extract_store_identity_candidates(header_lines: list[str]) -> list[str]:
+    """Separa le possibili righe del negozio dalle altre righe di intestazione."""
+    return [
+        normalize_metadata_line(line)
+        for line in header_lines
+        if is_store_identity_candidate(line)
+    ]
+
+
 def empty_metadata() -> dict:
     return {
         "negozio": {
@@ -390,45 +470,35 @@ def source_images_from_input(data: dict, input_path: Path) -> list[dict]:
     ]
 
 
-def parse_metadata(raw_lines: list[str]) -> tuple[dict, list[str]]:
-    metadata = empty_metadata()
-    warnings = []
-    header_lines = []
+def assign_store_identity(metadata: dict, header_lines: list[str]) -> None:
+    """Assegna soltanto candidate non generiche ai campi del negozio."""
+    candidates = extract_store_identity_candidates(header_lines)
+    negozio = metadata["negozio"]
 
+    if candidates:
+        negozio["nome"] = candidates[0]
+
+    if len(candidates) > 1:
+        negozio["ragione_sociale"] = candidates[1]
+
+
+def parse_structured_metadata(raw_lines: list[str], metadata: dict) -> None:
+    """Estrae indirizzo, P. IVA, data, documento, IVA e pagamento."""
     for raw_line in raw_lines:
         line = raw_line.strip()
 
         if not line:
             continue
 
-        if is_probable_receipt_body_line(line):
-            break
+        negozio = metadata["negozio"]
 
-        header_lines.append(line)
-
-    if not header_lines:
-        warnings.append("intestazione_negozio_mancante")
-        warnings.append("punto_vendita_non_identificato")
-    else:
-        metadata["negozio"]["nome"] = header_lines[0]
-
-        if len(header_lines) > 1:
-            metadata["negozio"]["ragione_sociale"] = header_lines[1]
-
-    for raw_line in raw_lines:
-        line = raw_line.strip()
-
-        if not line:
+        if negozio["indirizzo"] is None and is_address_line(line):
+            negozio["indirizzo"] = line
             continue
-
-        if metadata["negozio"]["indirizzo"] is None and is_address_line(line):
-            metadata["negozio"]["indirizzo"] = line
-            continue
-        
 
         piva_match = PIVA_RE.match(line)
         if piva_match:
-            metadata["negozio"]["piva"] = piva_match.group("piva")
+            negozio["piva"] = piva_match.group("piva")
             continue
 
         datetime_match = DATETIME_RE.match(line)
@@ -455,17 +525,38 @@ def parse_metadata(raw_lines: list[str]) -> tuple[dict, list[str]]:
                 "metodo": payment_match.group("method").strip(),
                 "importo": euro_to_float(payment_match.group("amount")),
             }
-            continue
 
+
+def append_warning_once(warnings: list[str], warning: str) -> None:
+    if warning not in warnings:
+        warnings.append(warning)
+
+
+def validate_store_metadata(metadata: dict, warnings: list[str]) -> None:
+    """Produce warning senza trasformare candidate dubbie in valori validi."""
     negozio = metadata["negozio"]
 
+    if negozio["nome"] is None and negozio["ragione_sociale"] is None:
+        append_warning_once(warnings, "intestazione_negozio_mancante")
+
+    # Mantiene la semantica precedente: il punto vendita è considerato
+    # pienamente identificato solo con nome, indirizzo e partita IVA.
     if (
         negozio["nome"] is None
         or negozio["indirizzo"] is None
         or negozio["piva"] is None
     ):
-        if "punto_vendita_non_identificato" not in warnings:
-            warnings.append("punto_vendita_non_identificato")
+        append_warning_once(warnings, "punto_vendita_non_identificato")
+
+
+def parse_metadata(raw_lines: list[str]) -> tuple[dict, list[str]]:
+    metadata = empty_metadata()
+    warnings: list[str] = []
+
+    header_lines = collect_header_lines(raw_lines)
+    assign_store_identity(metadata, header_lines)
+    parse_structured_metadata(raw_lines, metadata)
+    validate_store_metadata(metadata, warnings)
 
     return metadata, warnings
 
