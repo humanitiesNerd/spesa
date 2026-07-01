@@ -1,0 +1,87 @@
+{
+  "receipt_id": "20260601_121001",
+  "source_images": [
+    {
+      "filename": "20260601_121001.heic",
+      "timestamp": "2026-06-01T12:10:01"
+    },
+    {
+      "filename": "20260601_121006.heic",
+      "timestamp": "2026-06-01T12:10:06"
+    }
+  ],
+  "source_transcriptions": [
+    "20260601_121001.json",
+    "20260601_121006.json"
+  ],
+  "grouping": {
+    "manifest": "receipt_groups/20260601_121001.json",
+    "fragments": [
+      {
+        "id": "20260601_121001",
+        "transcription": "20260601_121001.json",
+        "image": "20260601_121001.heic"
+      },
+      {
+        "id": "20260601_121006",
+        "transcription": "20260601_121006.json",
+        "image": "20260601_121006.heic"
+      }
+    ],
+    "merge_steps": [
+      {
+        "left": "20260601_121001",
+        "right": "20260601_121006",
+        "matched_anchors": 17,
+        "appended_from_line": 23,
+        "removed_left_footer_from_line": null
+      }
+    ]
+  },
+  "raw_lines": [
+    "Conad Taranto",
+    "DI PALMA S.R.L.",
+    "Via di Palma, 84 -- Taranto",
+    "Tel. 0994594173",
+    "P. Iva 03066810734",
+    "DOCUMENTO COMMERCIALE",
+    "di vendita o prestazione",
+    "DESCRIZIONE                    IVA     Prezzo(€)",
+    "2 x 0,79 EUR",
+    "ARANCIATA ZERO CONAD           22%     1,58",
+    "CONSEGNA DOMICILIO             NS*     3,00",
+    "LATTUGA ROMANA G.300           4%      1,10",
+    "RUCOLA PQC                    4%      0,99",
+    "1,372 Kg x 1,990 EUR/Kg",
+    "C- CETRIOLO CAROSELLO N        4%      2,73",
+    "COCA COLA ZERO CAFFE          22%     2,05",
+    "SALSA CILIEGINI MUTT          10%     1,65",
+    "SALSA CLASSICA MUTTI           10%     1,65",
+    "FIOC.LATTE 200 PIACE           4%      1,32",
+    "ORAL-B FILO INTERDEN          22%     3,99",
+    "PROSC. CRUDO                  10%     3,04",
+    "PROSC. CRUDO                  10%     1,76",
+    "RICOTTA DI MUCCA\"DEL          4%      4,67",
+    "YOG.GR.0% BIA.1 PIAC          10%     5,69",
+    "1,157 Kg x 1,59 EUR/kg",
+    "*C- BANANE CHIQUITTA           4%      1,84",
+    "0,685 Kg x 2,89 EUR/Kg",
+    "C- POMODORINI SF               4%      1,98",
+    "2 x 0,02 EUR",
+    "SACCH.BIOD.CONAD S/M          22%     0,04",
+    "3 x 0,150 EUR 22% 0,45",
+    "SHOPPERS",
+    "TOTALE COMPLESSIVO 39,53",
+    "di cui IVA 3,27",
+    "Pagamento elettronico 39,53",
+    "Importo pagato 39,53",
+    "*NS = Non Soggetta",
+    "01-06-2026 11:52",
+    "DOCUMENTO N. 2521-0217"
+  ],
+  "warnings": [
+    "documento_ricomposto_da_frammenti",
+    "frammenti_ricomposti_automaticamente",
+    "sovrapposizione_verificata_17_righe"
+  ]
+}

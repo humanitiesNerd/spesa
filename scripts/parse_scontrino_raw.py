@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import json
 import re
@@ -112,13 +112,6 @@ GENERIC_STORE_HEADER_PATTERNS = (
 
 FILENAME_TIMESTAMP_RE = re.compile(r"(?P<date>\d{8})[_-]?(?P<time>\d{6})")
 
-# La ricomposizione automatica è intenzionalmente prudente: quattro coppie
-# consecutive (importo, IVA) uguali, ai bordi dei due frammenti, sono richieste
-# prima di eliminare una zona come sovrapposta.
-MIN_OVERLAP_ANCHORS = 4
-MAX_EDGE_GAP_ANCHORS = 2
-
-
 @dataclass(frozen=True)
 class QuantityLine:
     line_index: int
@@ -184,37 +177,6 @@ class TotalLine:
     total: float
 
 
-@dataclass(frozen=True)
-class ItemAnchor:
-    """Firma strutturale di una riga articolo usata per cucire i frammenti."""
-
-    anchor_index: int
-    raw_line_index: int
-    amount_cents: int
-    vat_key: str
-
-    @property
-    def key(self) -> tuple[int, str]:
-        return self.amount_cents, self.vat_key
-
-
-@dataclass(frozen=True)
-class FragmentOverlap:
-    left_start: int
-    right_start: int
-    length: int
-
-
-@dataclass(frozen=True)
-class FragmentMergeResult:
-    raw_lines: list[str]
-    warnings: list[str]
-
-
-class FragmentMergeError(ValueError):
-    pass
-
-
 ParsedLine = (
     QuantityLine
     | QuantityAmountLine
@@ -246,14 +208,6 @@ def euro_to_float(value: str) -> float:
     return float(euro_to_decimal(value))
 
 
-def euro_to_cents(value: str) -> int:
-    cents = (euro_to_decimal(value) * 100).quantize(
-        Decimal("1"),
-        rounding=ROUND_HALF_UP,
-    )
-    return int(cents)
-
-
 def vat_rate_to_int(value: str) -> int:
     normalized = value.removesuffix("%").replace(",", ".")
     return int(float(normalized))
@@ -266,15 +220,6 @@ def parse_item_vat(value: str) -> tuple[int | None, str | None]:
         return vat_rate_to_int(normalized), None
 
     return None, normalized
-
-
-def normalize_vat_key(value: str) -> str:
-    vat_rate, vat_code = parse_item_vat(value)
-
-    if vat_rate is not None:
-        return f"{vat_rate}%"
-
-    return vat_code or "?"
 
 
 def parse_datetime(date_value: str, time_value: str) -> str:
@@ -687,24 +632,6 @@ def source_images_from_input(data: dict, input_path: Path) -> list[dict]:
     ]
 
 
-def merge_source_images(
-    inputs: Sequence[tuple[Path, dict]],
-) -> list[dict]:
-    merged: list[dict] = []
-    seen: set[tuple[object, object]] = set()
-
-    for input_path, data in inputs:
-        for source in source_images_from_input(data, input_path):
-            key = (source.get("filename"), source.get("timestamp"))
-            if key in seen:
-                continue
-
-            seen.add(key)
-            merged.append(source)
-
-    return merged
-
-
 def assign_store_identity(metadata: dict, header_lines: list[str]) -> None:
     """Assegna soltanto candidate non generiche ai campi del negozio."""
     candidates = extract_store_identity_candidates(header_lines)
@@ -1025,6 +952,7 @@ def parse_raw_lines(
     input_path: Path | None = None,
     source_images: list[dict] | None = None,
     initial_warnings: Iterable[str] = (),
+    receipt_id: str | None = None,
 ) -> dict:
     if input_path is None:
         input_path = Path("test_receipt.raw.json")
@@ -1178,7 +1106,7 @@ def parse_raw_lines(
         append_warning_once(warnings, "sconti_non_ancora_allocati_agli_articoli")
 
     return {
-        "receipt_id": receipt_id_from_input_path(input_path),
+        "receipt_id": receipt_id or receipt_id_from_input_path(input_path),
         "source_images": source_images,
         "store": {
             "brand": metadata["negozio"]["nome"],
@@ -1208,273 +1136,6 @@ def parse_raw_lines(
     }
 
 
-# ---------------------------------------------------------------------------
-# Ricomposizione dei frammenti
-# ---------------------------------------------------------------------------
-
-
-def extract_item_anchor(line_index: int, line: str) -> ItemAnchor | None:
-    """Estrae soltanto importo e IVA, senza fidarsi della descrizione OCR."""
-    if parse_total_line(line_index, line) is not None:
-        return None
-
-    match = ITEM_RE.match(line)
-    if not match:
-        return None
-
-    return ItemAnchor(
-        anchor_index=-1,
-        raw_line_index=line_index,
-        amount_cents=euro_to_cents(match.group("price")),
-        vat_key=normalize_vat_key(match.group("iva")),
-    )
-
-
-def extract_fragment_anchors(raw_lines: Sequence[str]) -> list[ItemAnchor]:
-    anchors: list[ItemAnchor] = []
-    in_items_area = False
-
-    for line_index, raw_line in enumerate(raw_lines):
-        line = raw_line.strip()
-
-        if not line:
-            continue
-
-        if is_items_header(line):
-            in_items_area = True
-            continue
-
-        if parse_total_line(line_index, line) is not None:
-            break
-
-        anchor = extract_item_anchor(line_index, line)
-        if anchor is None:
-            continue
-
-        # Consente anche frammenti tagliati esattamente dentro l'area articoli,
-        # privi della riga DESCRIZIONE/IVA/PREZZO.
-        in_items_area = True
-
-        if in_items_area:
-            anchors.append(
-                ItemAnchor(
-                    anchor_index=len(anchors),
-                    raw_line_index=anchor.raw_line_index,
-                    amount_cents=anchor.amount_cents,
-                    vat_key=anchor.vat_key,
-                )
-            )
-
-    return anchors
-
-
-def find_longest_contiguous_overlap(
-    left: Sequence[ItemAnchor],
-    right: Sequence[ItemAnchor],
-) -> FragmentOverlap | None:
-    if not left or not right:
-        return None
-
-    previous = [0] * (len(right) + 1)
-    candidates: list[FragmentOverlap] = []
-    best_length = 0
-
-    for left_index, left_anchor in enumerate(left):
-        current = [0] * (len(right) + 1)
-
-        for right_index, right_anchor in enumerate(right):
-            if left_anchor.key != right_anchor.key:
-                continue
-
-            length = previous[right_index] + 1
-            current[right_index + 1] = length
-
-            overlap = FragmentOverlap(
-                left_start=left_index - length + 1,
-                right_start=right_index - length + 1,
-                length=length,
-            )
-
-            if length > best_length:
-                best_length = length
-                candidates = [overlap]
-            elif length == best_length:
-                candidates.append(overlap)
-
-        previous = current
-
-    if not candidates:
-        return None
-
-    # A parità di lunghezza preferisce la corrispondenza più vicina alla fine
-    # del frammento sinistro e all'inizio di quello destro.
-    return min(
-        candidates,
-        key=lambda overlap: (
-            len(left) - (overlap.left_start + overlap.length),
-            overlap.right_start,
-        ),
-    )
-
-
-def validate_fragment_overlap(
-    overlap: FragmentOverlap | None,
-    left_anchors: Sequence[ItemAnchor],
-    right_anchors: Sequence[ItemAnchor],
-) -> FragmentOverlap:
-    if overlap is None:
-        raise FragmentMergeError(
-            "Nessuna sovrapposizione strutturale trovata fra i frammenti."
-        )
-
-    left_tail = len(left_anchors) - (overlap.left_start + overlap.length)
-    right_prefix = overlap.right_start
-
-    if overlap.length < MIN_OVERLAP_ANCHORS:
-        raise FragmentMergeError(
-            "Sovrapposizione troppo corta per una ricomposizione automatica: "
-            f"{overlap.length} righe strutturali."
-        )
-
-    if left_tail > MAX_EDGE_GAP_ANCHORS or right_prefix > MAX_EDGE_GAP_ANCHORS:
-        raise FragmentMergeError(
-            "La corrispondenza trovata non è ai bordi dei frammenti; "
-            "la fusione automatica sarebbe ambigua."
-        )
-
-    return overlap
-
-
-def is_footer_start_line(line: str) -> bool:
-    return (
-        parse_total_line(-1, line) is not None
-        or IVA_TOTAL_RE.match(line) is not None
-        or PAYMENT_RE.match(line) is not None
-        or PAYMENT_METHOD_ONLY_RE.match(line) is not None
-        or PAYMENT_AMOUNT_LABEL_RE.match(line) is not None
-        or DATETIME_RE.match(line) is not None
-        or DOCUMENT_RE.match(line) is not None
-        or line.upper().startswith("*NS")
-    )
-
-
-def first_footer_line_after(raw_lines: Sequence[str], raw_index: int) -> int | None:
-    for index in range(raw_index + 1, len(raw_lines)):
-        line = raw_lines[index].strip()
-        if line and is_footer_start_line(line):
-            return index
-
-    return None
-
-
-def is_quantity_only_line(line: str) -> bool:
-    return (
-        parse_unit_quantity_line(-1, line) is not None
-        or parse_weight_quantity_line(-1, line) is not None
-    )
-
-
-def unique_suffix_start(
-    right_lines: Sequence[str],
-    right_anchors: Sequence[ItemAnchor],
-    overlap: FragmentOverlap,
-) -> int | None:
-    last_overlap_anchor_index = overlap.right_start + overlap.length - 1
-    last_overlap_anchor = right_anchors[last_overlap_anchor_index]
-    next_anchor_index = last_overlap_anchor_index + 1
-
-    if next_anchor_index < len(right_anchors):
-        next_anchor = right_anchors[next_anchor_index]
-        start = next_anchor.raw_line_index
-
-        # Nella forma OCR normale la quantità è la riga immediatamente prima
-        # dell'anchor descrizione/IVA/importo e va mantenuta nella coda nuova.
-        previous_index = start - 1
-        while previous_index > last_overlap_anchor.raw_line_index:
-            candidate = right_lines[previous_index].strip()
-
-            if not candidate:
-                previous_index -= 1
-                continue
-
-            if is_quantity_only_line(candidate):
-                start = previous_index
-            break
-
-        return start
-
-    return first_footer_line_after(
-        right_lines,
-        last_overlap_anchor.raw_line_index,
-    )
-
-
-def merge_two_raw_fragments(
-    left_lines: Sequence[str],
-    right_lines: Sequence[str],
-) -> FragmentMergeResult:
-    left_anchors = extract_fragment_anchors(left_lines)
-    right_anchors = extract_fragment_anchors(right_lines)
-
-    # Un frammento privo di articoli ma contenente il footer può essere appeso
-    # senza deduplicare righe prodotto.
-    if not right_anchors:
-        footer_start = next(
-            (
-                index
-                for index, raw_line in enumerate(right_lines)
-                if is_footer_start_line(raw_line.strip())
-            ),
-            None,
-        )
-
-        if footer_start is None:
-            raise FragmentMergeError(
-                "Il secondo frammento non contiene né articoli né un footer riconoscibile."
-            )
-
-        return FragmentMergeResult(
-            raw_lines=[*left_lines, *right_lines[footer_start:]],
-            warnings=["footer_aggiunto_da_frammento_separato"],
-        )
-
-    overlap = validate_fragment_overlap(
-        find_longest_contiguous_overlap(left_anchors, right_anchors),
-        left_anchors,
-        right_anchors,
-    )
-
-    suffix_start = unique_suffix_start(right_lines, right_anchors, overlap)
-    suffix = [] if suffix_start is None else list(right_lines[suffix_start:])
-
-    return FragmentMergeResult(
-        raw_lines=[*left_lines, *suffix],
-        warnings=[
-            "frammenti_ricomposti_automaticamente",
-            f"sovrapposizione_verificata_{overlap.length}_righe",
-        ],
-    )
-
-
-def merge_raw_fragments(
-    fragments: Sequence[Sequence[str]],
-) -> FragmentMergeResult:
-    if not fragments:
-        raise FragmentMergeError("Nessun frammento da ricomporre.")
-
-    merged_lines = list(fragments[0])
-    warnings: list[str] = []
-
-    for fragment in fragments[1:]:
-        result = merge_two_raw_fragments(merged_lines, fragment)
-        merged_lines = result.raw_lines
-
-        for warning in result.warnings:
-            append_warning_once(warnings, warning)
-
-    return FragmentMergeResult(raw_lines=merged_lines, warnings=warnings)
-
-
 def load_transcription(path: Path) -> dict:
     if not path.exists():
         raise FileNotFoundError(f"File non trovato: {path}")
@@ -1490,35 +1151,51 @@ def load_transcription(path: Path) -> dict:
     return data
 
 
+def warnings_from_input(data: dict, input_path: Path) -> list[str]:
+    warnings = data.get("warnings", [])
+
+    if not isinstance(warnings, list) or not all(
+        isinstance(warning, str) for warning in warnings
+    ):
+        raise ValueError(
+            f"{input_path}: 'warnings' deve essere una lista di stringhe"
+        )
+
+    return warnings
+
+
+def receipt_id_from_input_data(data: dict, input_path: Path) -> str:
+    receipt_id = data.get("receipt_id")
+
+    if receipt_id is None:
+        return receipt_id_from_input_path(input_path)
+
+    if not isinstance(receipt_id, str) or not receipt_id.strip():
+        raise ValueError(
+            f"{input_path}: 'receipt_id' deve essere una stringa non vuota"
+        )
+
+    return receipt_id
+
+
 def main() -> None:
-    if len(sys.argv) < 2:
+    if len(sys.argv) != 2:
         print(
             "Uso: python scripts/parse_scontrino_raw.py "
-            "<trascrizione_raw_1.json> [<trascrizione_raw_2.json> ...]"
+            "<trascrizione_raw.json>"
         )
         sys.exit(1)
 
-    input_paths = [Path(value) for value in sys.argv[1:]]
+    input_path = Path(sys.argv[1])
 
     try:
-        inputs = [(path, load_transcription(path)) for path in input_paths]
-
-        if len(inputs) == 1:
-            raw_lines = inputs[0][1]["raw_lines"]
-            merge_warnings: list[str] = []
-        else:
-            merge_result = merge_raw_fragments(
-                [data["raw_lines"] for _, data in inputs]
-            )
-            raw_lines = merge_result.raw_lines
-            merge_warnings = merge_result.warnings
-
-        first_input_path = inputs[0][0]
+        data = load_transcription(input_path)
         parsed = parse_raw_lines(
-            raw_lines,
-            first_input_path,
-            source_images=merge_source_images(inputs),
-            initial_warnings=merge_warnings,
+            data["raw_lines"],
+            input_path,
+            source_images=source_images_from_input(data, input_path),
+            initial_warnings=warnings_from_input(data, input_path),
+            receipt_id=receipt_id_from_input_data(data, input_path),
         )
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
         print(f"Errore: {exc}", file=sys.stderr)
@@ -1527,7 +1204,7 @@ def main() -> None:
     PARSED_DIR.mkdir(exist_ok=True)
     output_path = (
         PARSED_DIR
-        / f"{output_stem_from_input_path(first_input_path)}.parsed.json"
+        / f"{output_stem_from_input_path(input_path)}.parsed.json"
     )
 
     output_path.write_text(

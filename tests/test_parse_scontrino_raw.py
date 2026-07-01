@@ -1,6 +1,10 @@
 import json
 from pathlib import Path
+import sys
 
+import pytest
+
+import scripts.parse_scontrino_raw as parser
 from scripts.parse_scontrino_raw import parse_raw_lines
 
 
@@ -99,3 +103,60 @@ def test_dok_base_receipt_is_supported():
     assert "totale_non_validato" not in parsed["warnings"]
     assert parsed["unparsed_lines"] == []
     assert len(parsed["items"]) > 0
+
+
+
+def test_recomposed_transcription_metadata_is_preserved_by_parser(tmp_path, monkeypatch):
+    raw_data = load_fixture("conad_base.raw.json")
+    input_path = tmp_path / "nome-file-non-canonico.json"
+    source_images = [
+        {
+            "filename": "20260601_121001.heic",
+            "timestamp": "2026-06-01T12:10:01",
+        },
+        {
+            "filename": "20260601_121006.heic",
+            "timestamp": "2026-06-01T12:10:06",
+        },
+    ]
+    input_path.write_text(
+        json.dumps(
+            {
+                "receipt_id": "20260601_121001",
+                "source_images": source_images,
+                "warnings": ["documento_ricomposto_da_frammenti"],
+                "raw_lines": raw_data["raw_lines"],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    parsed_dir = tmp_path / "parsed_receipts"
+    monkeypatch.setattr(parser, "PARSED_DIR", parsed_dir)
+    monkeypatch.setattr(sys, "argv", ["parse_scontrino_raw.py", str(input_path)])
+
+    parser.main()
+
+    output_path = parsed_dir / "nome-file-non-canonico.parsed.json"
+    parsed = json.loads(output_path.read_text(encoding="utf-8"))
+
+    assert parsed["receipt_id"] == "20260601_121001"
+    assert parsed["source_images"] == source_images
+    assert parsed["warnings"] == ["documento_ricomposto_da_frammenti"]
+
+
+def test_parser_cli_accepts_exactly_one_transcription(monkeypatch, capsys):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["parse_scontrino_raw.py", "fragment-1.json", "fragment-2.json"],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        parser.main()
+
+    assert exc_info.value.code == 1
+    assert "<trascrizione_raw.json>" in capsys.readouterr().out

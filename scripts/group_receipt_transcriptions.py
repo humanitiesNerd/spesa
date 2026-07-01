@@ -710,10 +710,6 @@ def build_output(
         originals_dir,
     )
 
-    warnings: list[str] = ["documento_ricomposto_da_frammenti"]
-    for warning in [*merge_result.warnings, *source_warnings]:
-        append_unique(warnings, warning)
-
     return {
         "receipt_id": receipt_id,
         "source_images": source_images,
@@ -723,6 +719,8 @@ def build_output(
         ],
         "grouping": {
             "manifest": relative_display(manifest_path),
+            "merge_warnings": merge_result.warnings,
+            "source_warnings": source_warnings,
             "fragments": [
                 {
                     "id": fragment.spec.fragment_id,
@@ -745,7 +743,7 @@ def build_output(
             ],
         },
         "raw_lines": merge_result.raw_lines,
-        "warnings": warnings,
+        "warnings": ["documento_ricomposto_da_frammenti"],
     }
 
 

@@ -197,7 +197,12 @@ def test_run_reads_the_manifest_and_writes_a_recomposed_transcription(tmp_path):
         }
     ]
     assert output["raw_lines"][-7:] == RIGHT_FRAGMENT[-7:]
-    assert "documento_ricomposto_da_frammenti" in output["warnings"]
+    assert output["warnings"] == ["documento_ricomposto_da_frammenti"]
+    assert output["grouping"]["merge_warnings"] == [
+        "frammenti_ricomposti_automaticamente",
+        "sovrapposizione_verificata_5_righe",
+    ]
+    assert output["grouping"]["source_warnings"] == []
 
 
 def test_run_refuses_duplicate_transcriptions_in_the_manifest(tmp_path):
