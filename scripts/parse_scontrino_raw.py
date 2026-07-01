@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 import json
 import re
@@ -29,8 +30,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PARSED_DIR = PROJECT_ROOT / "parsed_receipts"
 
 
-# Regex intenzionalmente piccole: riconoscono solo la forma testuale della riga.
-# La semantica viene trasformata subito in dataclass dedicate.
+# Regex intenzionalmente piccole: riconoscono soltanto la forma testuale
+# della riga. La semantica viene trasformata subito in dataclass dedicate.
 
 ITEM_VAT_RE = rf"(?:{VAT_RE}|[A-Z]{{2}}\*)"
 
@@ -38,10 +39,42 @@ ITEM_RE = re.compile(
     rf"^(?P<desc>.+?)\s+(?P<iva>{ITEM_VAT_RE})\s+(?P<price>{PRICE_RE})$"
 )
 
-UNIT_QTY_RE = re.compile(rf"^(?P<qty>\d+)\s*x\s*(?P<unit>{UNIT_PRICE_RE})\s*EUR$")
+UNIT_QTY_RE = re.compile(
+    rf"^(?P<qty>\d+(?:[.,]\d+)?)\s*x\s*(?P<unit>{UNIT_PRICE_RE})\s*EUR$",
+    re.IGNORECASE,
+)
+
+# Alcuni OCR spostano IVA e importo sulla riga quantitativa e lasciano la
+# descrizione sulla riga seguente:
+#
+#     3 x 0,150 EUR        22%  0,45
+#     SHOPPERS
+#
+# Queste forme devono essere riconosciute prima di ITEM_RE, altrimenti la
+# quantità viene scambiata per una descrizione prodotto.
+UNIT_QTY_AMOUNT_RE = re.compile(
+    rf"^(?P<qty>\d+(?:[.,]\d+)?)\s*x\s*"
+    rf"(?P<unit>{UNIT_PRICE_RE})\s*EUR\s+"
+    rf"(?P<iva>{ITEM_VAT_RE})\s+(?P<price>{PRICE_RE})$",
+    re.IGNORECASE,
+)
+
+MISSING_UNIT_QTY_AMOUNT_RE = re.compile(
+    rf"^[xX]\s*(?P<unit>{UNIT_PRICE_RE})\s*EUR\s+"
+    rf"(?P<iva>{ITEM_VAT_RE})\s+(?P<price>{PRICE_RE})$",
+    re.IGNORECASE,
+)
+
+WEIGHT_QTY_AMOUNT_RE = re.compile(
+    rf"^(?P<weight>\d+(?:[.,]\d+)?)\s*[Kk][Gg]\s*x\s*"
+    rf"(?P<unit>{UNIT_PRICE_RE})\s*EUR/[Kk][Gg]\s+"
+    rf"(?P<iva>{ITEM_VAT_RE})\s+(?P<price>{PRICE_RE})$",
+    re.IGNORECASE,
+)
 
 DISCOUNT_RE = re.compile(
-    rf"^(?:\*\s*)?(?P<desc>Sconto promo|.+?)\s+(?P<iva>\d+%)\s+(?P<amount>{DISCOUNT_AMOUNT_RE})$",
+    rf"^(?:\*\s*)?(?P<desc>Sconto promo|.+?)\s+"
+    rf"(?P<iva>\d+%)\s+(?P<amount>{DISCOUNT_AMOUNT_RE})$",
     re.IGNORECASE,
 )
 
@@ -56,6 +89,13 @@ ADDRESS_RE = re.compile(
     r"\b(via|viale|corso|piazza|piazzale|strada|contrada)\b",
     re.IGNORECASE,
 )
+
+STANDALONE_PRICE_RE = re.compile(rf"^(?P<price>{PRICE_RE})$")
+PAYMENT_METHOD_ONLY_RE = re.compile(
+    r"^Pagamento\s+(?P<method>.+?)\s*$",
+    re.IGNORECASE,
+)
+PAYMENT_AMOUNT_LABEL_RE = re.compile(r"^Importo\s+pagato\s*$", re.IGNORECASE)
 
 
 # Intestazioni fiscali o descrittive che non identificano il punto vendita.
@@ -72,6 +112,12 @@ GENERIC_STORE_HEADER_PATTERNS = (
 
 FILENAME_TIMESTAMP_RE = re.compile(r"(?P<date>\d{8})[_-]?(?P<time>\d{6})")
 
+# La ricomposizione automatica è intenzionalmente prudente: quattro coppie
+# consecutive (importo, IVA) uguali, ai bordi dei due frammenti, sono richieste
+# prima di eliminare una zona come sovrapposta.
+MIN_OVERLAP_ANCHORS = 4
+MAX_EDGE_GAP_ANCHORS = 2
+
 
 @dataclass(frozen=True)
 class QuantityLine:
@@ -80,6 +126,19 @@ class QuantityLine:
     quantity: float
     unit_price: float
     unit: str
+
+
+@dataclass(frozen=True)
+class QuantityAmountLine:
+    line_index: int
+    raw_line: str
+    quantity: float
+    unit_price: float
+    unit: str
+    vat_rate: int | None
+    vat_code: str | None
+    price: float
+    quantity_inferred: bool = False
 
 
 @dataclass(frozen=True)
@@ -125,8 +184,40 @@ class TotalLine:
     total: float
 
 
+@dataclass(frozen=True)
+class ItemAnchor:
+    """Firma strutturale di una riga articolo usata per cucire i frammenti."""
+
+    anchor_index: int
+    raw_line_index: int
+    amount_cents: int
+    vat_key: str
+
+    @property
+    def key(self) -> tuple[int, str]:
+        return self.amount_cents, self.vat_key
+
+
+@dataclass(frozen=True)
+class FragmentOverlap:
+    left_start: int
+    right_start: int
+    length: int
+
+
+@dataclass(frozen=True)
+class FragmentMergeResult:
+    raw_lines: list[str]
+    warnings: list[str]
+
+
+class FragmentMergeError(ValueError):
+    pass
+
+
 ParsedLine = (
     QuantityLine
+    | QuantityAmountLine
     | DiscountLine
     | ReceiptDiscountLine
     | ItemLine
@@ -136,8 +227,31 @@ ParsedLine = (
 LineParser = Callable[[int, str], ParsedLine | None]
 
 
+def euro_to_decimal(value: str) -> Decimal:
+    normalized = value.strip()
+
+    # Con la virgola assumiamo il formato italiano ed eliminiamo eventuali
+    # separatori delle migliaia. Con il solo punto lo trattiamo come separatore
+    # decimale, mantenendo compatibilità con trascrizioni non italianizzate.
+    if "," in normalized:
+        normalized = normalized.replace(".", "").replace(",", ".")
+
+    try:
+        return Decimal(normalized)
+    except InvalidOperation as exc:
+        raise ValueError(f"Importo non valido: {value!r}") from exc
+
+
 def euro_to_float(value: str) -> float:
-    return float(value.replace(",", "."))
+    return float(euro_to_decimal(value))
+
+
+def euro_to_cents(value: str) -> int:
+    cents = (euro_to_decimal(value) * 100).quantize(
+        Decimal("1"),
+        rounding=ROUND_HALF_UP,
+    )
+    return int(cents)
 
 
 def vat_rate_to_int(value: str) -> int:
@@ -152,6 +266,15 @@ def parse_item_vat(value: str) -> tuple[int | None, str | None]:
         return vat_rate_to_int(normalized), None
 
     return None, normalized
+
+
+def normalize_vat_key(value: str) -> str:
+    vat_rate, vat_code = parse_item_vat(value)
+
+    if vat_rate is not None:
+        return f"{vat_rate}%"
+
+    return vat_code or "?"
 
 
 def parse_datetime(date_value: str, time_value: str) -> str:
@@ -235,6 +358,98 @@ def parse_weight_quantity_line(line_index: int, line: str) -> QuantityLine | Non
     )
 
 
+def infer_quantity_from_amount(unit_price: float, price: float) -> float:
+    if unit_price <= 0:
+        return 1.0
+
+    inferred = price / unit_price
+    return round(inferred, 3)
+
+
+def quantity_matches_amount(
+    quantity: float,
+    unit_price: float,
+    price: float,
+    *,
+    tolerance: float = 0.02,
+) -> bool:
+    return abs((quantity * unit_price) - price) <= tolerance
+
+
+def build_quantity_amount_line(
+    *,
+    line_index: int,
+    line: str,
+    quantity: float | None,
+    unit_price: float,
+    unit: str,
+    vat: str,
+    price: float,
+) -> QuantityAmountLine:
+    quantity_inferred = quantity is None
+
+    if quantity is None or not quantity_matches_amount(quantity, unit_price, price):
+        quantity = infer_quantity_from_amount(unit_price, price)
+        quantity_inferred = True
+
+    vat_rate, vat_code = parse_item_vat(vat)
+
+    return QuantityAmountLine(
+        line_index=line_index,
+        raw_line=line,
+        quantity=quantity,
+        unit_price=unit_price,
+        unit=unit,
+        vat_rate=vat_rate,
+        vat_code=vat_code,
+        price=price,
+        quantity_inferred=quantity_inferred,
+    )
+
+
+def parse_quantity_amount_line(
+    line_index: int,
+    line: str,
+) -> QuantityAmountLine | None:
+    match = UNIT_QTY_AMOUNT_RE.match(line)
+    if match:
+        return build_quantity_amount_line(
+            line_index=line_index,
+            line=line,
+            quantity=euro_to_float(match.group("qty")),
+            unit_price=euro_to_float(match.group("unit")),
+            unit="unit",
+            vat=match.group("iva"),
+            price=euro_to_float(match.group("price")),
+        )
+
+    match = MISSING_UNIT_QTY_AMOUNT_RE.match(line)
+    if match:
+        return build_quantity_amount_line(
+            line_index=line_index,
+            line=line,
+            quantity=None,
+            unit_price=euro_to_float(match.group("unit")),
+            unit="unit",
+            vat=match.group("iva"),
+            price=euro_to_float(match.group("price")),
+        )
+
+    match = WEIGHT_QTY_AMOUNT_RE.match(line)
+    if match:
+        return build_quantity_amount_line(
+            line_index=line_index,
+            line=line,
+            quantity=euro_to_float(match.group("weight")),
+            unit_price=euro_to_float(match.group("unit")),
+            unit="kg",
+            vat=match.group("iva"),
+            price=euro_to_float(match.group("price")),
+        )
+
+    return None
+
+
 def parse_discount_line(line_index: int, line: str) -> DiscountLine | None:
     match = DISCOUNT_RE.match(line)
 
@@ -308,6 +523,7 @@ def parse_item_line(line_index: int, line: str) -> ItemLine | None:
 
 BODY_LINE_PARSERS: list[LineParser] = [
     parse_total_line,
+    parse_quantity_amount_line,
     parse_unit_quantity_line,
     parse_weight_quantity_line,
     parse_discount_line,
@@ -318,6 +534,7 @@ BODY_LINE_PARSERS: list[LineParser] = [
 
 
 ITEM_AREA_LINE_PARSERS: list[LineParser] = [
+    parse_quantity_amount_line,
     parse_unit_quantity_line,
     parse_weight_quantity_line,
     parse_discount_line,
@@ -355,6 +572,7 @@ def is_items_header(line: str) -> bool:
 def is_probable_receipt_body_line(line: str) -> bool:
     return is_items_header(line) or parse_known_body_line(-1, line) is not None
 
+
 def is_summary_line(line: str) -> bool:
     normalized = re.sub(r"[\s-]+", "", line.upper())
     return (
@@ -362,10 +580,9 @@ def is_summary_line(line: str) -> bool:
         or normalized.startswith("SUBTOTALE")
     )
 
+
 def is_separator_line(line: str) -> bool:
     return bool(re.fullmatch(r"-{5,}", line.strip()))
-
-
 
 
 def is_address_line(line: str) -> bool:
@@ -470,6 +687,24 @@ def source_images_from_input(data: dict, input_path: Path) -> list[dict]:
     ]
 
 
+def merge_source_images(
+    inputs: Sequence[tuple[Path, dict]],
+) -> list[dict]:
+    merged: list[dict] = []
+    seen: set[tuple[object, object]] = set()
+
+    for input_path, data in inputs:
+        for source in source_images_from_input(data, input_path):
+            key = (source.get("filename"), source.get("timestamp"))
+            if key in seen:
+                continue
+
+            seen.add(key)
+            merged.append(source)
+
+    return merged
+
+
 def assign_store_identity(metadata: dict, header_lines: list[str]) -> None:
     """Assegna soltanto candidate non generiche ai campi del negozio."""
     candidates = extract_store_identity_candidates(header_lines)
@@ -480,6 +715,45 @@ def assign_store_identity(metadata: dict, header_lines: list[str]) -> None:
 
     if len(candidates) > 1:
         negozio["ragione_sociale"] = candidates[1]
+
+
+def parse_split_payment(raw_lines: list[str], metadata: dict) -> None:
+    """Gestisce footer OCR in cui metodo e importo sono distribuiti su più righe."""
+    if metadata["pagamento"] is not None:
+        return
+
+    normalized_lines = [line.strip() for line in raw_lines]
+
+    for index, line in enumerate(normalized_lines):
+        method_match = PAYMENT_METHOD_ONLY_RE.match(line)
+        if not method_match:
+            continue
+
+        method = method_match.group("method").strip()
+        amount: float | None = None
+
+        lookahead = normalized_lines[index + 1 : index + 7]
+        saw_amount_label = False
+
+        for candidate in lookahead:
+            if PAYMENT_AMOUNT_LABEL_RE.match(candidate):
+                saw_amount_label = True
+                continue
+
+            if not saw_amount_label:
+                continue
+
+            amount_match = STANDALONE_PRICE_RE.match(candidate)
+            if amount_match:
+                amount = euro_to_float(amount_match.group("price"))
+                break
+
+        if amount is not None:
+            metadata["pagamento"] = {
+                "metodo": method,
+                "importo": amount,
+            }
+            return
 
 
 def parse_structured_metadata(raw_lines: list[str], metadata: dict) -> None:
@@ -525,6 +799,8 @@ def parse_structured_metadata(raw_lines: list[str], metadata: dict) -> None:
                 "metodo": payment_match.group("method").strip(),
                 "importo": euro_to_float(payment_match.group("amount")),
             }
+
+    parse_split_payment(raw_lines, metadata)
 
 
 def append_warning_once(warnings: list[str], warning: str) -> None:
@@ -628,6 +904,41 @@ def build_item_from_item_line(
     return item
 
 
+def build_item_from_quantity_amount_line(
+    parsed: QuantityAmountLine,
+    description_line_index: int,
+    description_raw_line: str,
+) -> dict:
+    warnings: list[str] = []
+
+    if parsed.quantity_inferred:
+        warnings.append("quantita_inferita_da_importo_e_prezzo_unitario")
+
+    item = {
+        "line_index": parsed.line_index,
+        "description_raw": description_raw_line,
+        "description_norm": None,
+        "category": None,
+        "quantity": parsed.quantity,
+        "unit_price": parsed.unit_price,
+        "unit": parsed.unit,
+        "gross_amount": parsed.price,
+        "discount_amount": 0.0,
+        "net_amount": parsed.price,
+        "vat_rate": parsed.vat_rate,
+        "raw_lines": [parsed.raw_line, description_raw_line],
+        "warnings": warnings,
+    }
+
+    if parsed.vat_code is not None:
+        item["vat_code"] = parsed.vat_code
+
+    # L'indice della quantità resta quello canonico; l'argomento viene tenuto
+    # esplicito per rendere evidente che la descrizione proviene dalla riga dopo.
+    _ = description_line_index
+    return item
+
+
 def build_discount_from_discount_line(parsed: DiscountLine) -> dict:
     return {
         "line_index": parsed.line_index,
@@ -639,9 +950,7 @@ def build_discount_from_discount_line(parsed: DiscountLine) -> dict:
     }
 
 
-def build_receipt_discount(
-    parsed: ReceiptDiscountLine,
-) -> dict:
+def build_receipt_discount(parsed: ReceiptDiscountLine) -> dict:
     return {
         "line_index": parsed.line_index,
         "description_raw": parsed.description_raw,
@@ -674,13 +983,48 @@ def apply_discount_to_last_matching_item(
 
         discount["applied_to_line_index"] = last_item["line_index"]
     else:
-        warnings.append("sconto_non_allocato")
+        append_warning_once(warnings, "sconto_non_allocato")
+
+
+def is_description_only_line(line: str) -> bool:
+    """Riconosce una possibile descrizione che segue una riga quantità+totale."""
+    if not re.search(r"[A-Za-zÀ-ÖØ-öø-ÿ]", line):
+        return False
+
+    if (
+        is_items_header(line)
+        or is_separator_line(line)
+        or is_summary_line(line)
+        or parse_total_line(-1, line) is not None
+        or DATETIME_RE.match(line) is not None
+        or DOCUMENT_RE.match(line) is not None
+        or IVA_TOTAL_RE.match(line) is not None
+        or PAYMENT_RE.match(line) is not None
+        or PAYMENT_METHOD_ONLY_RE.match(line) is not None
+        or PAYMENT_AMOUNT_LABEL_RE.match(line) is not None
+    ):
+        return False
+
+    return parse_known_item_area_line(-1, line) is None
+
+
+def flush_unresolved_quantity_amount(
+    pending: QuantityAmountLine | None,
+    warnings: list[str],
+    unparsed_lines: list[str],
+) -> None:
+    if pending is None:
+        return
+
+    append_warning_once(warnings, "quantita_con_importo_senza_descrizione_successiva")
+    unparsed_lines.append(pending.raw_line)
 
 
 def parse_raw_lines(
     raw_lines: list[str],
     input_path: Path | None = None,
     source_images: list[dict] | None = None,
+    initial_warnings: Iterable[str] = (),
 ) -> dict:
     if input_path is None:
         input_path = Path("test_receipt.raw.json")
@@ -694,12 +1038,15 @@ def parse_raw_lines(
         ]
 
     metadata, warnings = parse_metadata(raw_lines)
+    for warning in initial_warnings:
+        append_warning_once(warnings, warning)
 
-    items = []
-    discounts = []
-    unparsed_lines = []
+    items: list[dict] = []
+    discounts: list[dict] = []
+    unparsed_lines: list[str] = []
 
     pending_qty: QuantityLine | None = None
+    pending_quantity_amount: QuantityAmountLine | None = None
     total = None
     in_items_area = False
 
@@ -719,9 +1066,15 @@ def parse_raw_lines(
             in_items_area = True
             continue
 
-        parsed = parse_total_line(line_index, line)
-        if parsed is not None:
-            total = parsed.total
+        parsed_total = parse_total_line(line_index, line)
+        if parsed_total is not None:
+            flush_unresolved_quantity_amount(
+                pending_quantity_amount,
+                warnings,
+                unparsed_lines,
+            )
+            pending_quantity_amount = None
+            total = parsed_total.total
             in_items_area = False
             continue
 
@@ -730,7 +1083,42 @@ def parse_raw_lines(
 
         parsed = parse_known_item_area_line(line_index, line)
 
+        if pending_quantity_amount is not None:
+            if parsed is None and is_description_only_line(line):
+                items.append(
+                    build_item_from_quantity_amount_line(
+                        pending_quantity_amount,
+                        line_index,
+                        line,
+                    )
+                )
+                pending_quantity_amount = None
+                continue
+
+            # Una nuova riga strutturata è iniziata senza che sia comparsa una
+            # descrizione utilizzabile per quella precedente: non inventiamo
+            # l'associazione.
+            flush_unresolved_quantity_amount(
+                pending_quantity_amount,
+                warnings,
+                unparsed_lines,
+            )
+            pending_quantity_amount = None
+
+        if isinstance(parsed, QuantityAmountLine):
+            if pending_qty is not None:
+                append_warning_once(warnings, "quantita_sovrascritta_da_riga_quantita_importo")
+                unparsed_lines.append(pending_qty.raw_line)
+                pending_qty = None
+
+            pending_quantity_amount = parsed
+            continue
+
         if isinstance(parsed, QuantityLine):
+            if pending_qty is not None:
+                append_warning_once(warnings, "quantita_senza_articolo_successivo")
+                unparsed_lines.append(pending_qty.raw_line)
+
             pending_qty = parsed
             continue
 
@@ -745,6 +1133,11 @@ def parse_raw_lines(
             continue
 
         if isinstance(parsed, ServiceLine):
+            if pending_qty is not None:
+                append_warning_once(warnings, "quantita_non_applicata_a_servizio")
+                unparsed_lines.append(pending_qty.raw_line)
+                pending_qty = None
+
             items.append(build_item_from_service_line(parsed))
             continue
 
@@ -756,8 +1149,14 @@ def parse_raw_lines(
         unparsed_lines.append(line)
 
     if pending_qty is not None:
-        warnings.append("quantita_senza_articolo_successivo")
+        append_warning_once(warnings, "quantita_senza_articolo_successivo")
         unparsed_lines.append(pending_qty.raw_line)
+
+    flush_unresolved_quantity_amount(
+        pending_quantity_amount,
+        warnings,
+        unparsed_lines,
+    )
 
     gross_items_total = sum(item["gross_amount"] for item in items)
     discounts_total = sum(discount["amount"] for discount in discounts)
@@ -766,17 +1165,17 @@ def parse_raw_lines(
     match_total = total is not None and abs(calculated_total - total) < 0.01
 
     if total is None:
-        warnings.append("totale_mancante")
+        append_warning_once(warnings, "totale_mancante")
 
     if total is not None and not match_total:
-        warnings.append("totale_non_validato")
+        append_warning_once(warnings, "totale_non_validato")
 
     if any(
         discount.get("scope", "item") == "item"
         and discount["applied_to_line_index"] is None
         for discount in discounts
     ):
-        warnings.append("sconti_non_ancora_allocati_agli_articoli")
+        append_warning_once(warnings, "sconti_non_ancora_allocati_agli_articoli")
 
     return {
         "receipt_id": receipt_id_from_input_path(input_path),
@@ -809,27 +1208,327 @@ def parse_raw_lines(
     }
 
 
-def main() -> None:
-    if len(sys.argv) != 2:
-        print("Uso: python scripts/parse_scontrino_raw.py <trascrizione_raw.json>")
-        sys.exit(1)
+# ---------------------------------------------------------------------------
+# Ricomposizione dei frammenti
+# ---------------------------------------------------------------------------
 
-    input_path = Path(sys.argv[1])
 
-    if not input_path.exists():
-        print(f"File non trovato: {input_path}")
-        sys.exit(1)
+def extract_item_anchor(line_index: int, line: str) -> ItemAnchor | None:
+    """Estrae soltanto importo e IVA, senza fidarsi della descrizione OCR."""
+    if parse_total_line(line_index, line) is not None:
+        return None
 
-    data = json.loads(input_path.read_text(encoding="utf-8"))
-    raw_lines = data["raw_lines"]
+    match = ITEM_RE.match(line)
+    if not match:
+        return None
 
-    parsed = parse_raw_lines(
-        raw_lines,
-        input_path,
-        source_images=source_images_from_input(data, input_path),
+    return ItemAnchor(
+        anchor_index=-1,
+        raw_line_index=line_index,
+        amount_cents=euro_to_cents(match.group("price")),
+        vat_key=normalize_vat_key(match.group("iva")),
     )
+
+
+def extract_fragment_anchors(raw_lines: Sequence[str]) -> list[ItemAnchor]:
+    anchors: list[ItemAnchor] = []
+    in_items_area = False
+
+    for line_index, raw_line in enumerate(raw_lines):
+        line = raw_line.strip()
+
+        if not line:
+            continue
+
+        if is_items_header(line):
+            in_items_area = True
+            continue
+
+        if parse_total_line(line_index, line) is not None:
+            break
+
+        anchor = extract_item_anchor(line_index, line)
+        if anchor is None:
+            continue
+
+        # Consente anche frammenti tagliati esattamente dentro l'area articoli,
+        # privi della riga DESCRIZIONE/IVA/PREZZO.
+        in_items_area = True
+
+        if in_items_area:
+            anchors.append(
+                ItemAnchor(
+                    anchor_index=len(anchors),
+                    raw_line_index=anchor.raw_line_index,
+                    amount_cents=anchor.amount_cents,
+                    vat_key=anchor.vat_key,
+                )
+            )
+
+    return anchors
+
+
+def find_longest_contiguous_overlap(
+    left: Sequence[ItemAnchor],
+    right: Sequence[ItemAnchor],
+) -> FragmentOverlap | None:
+    if not left or not right:
+        return None
+
+    previous = [0] * (len(right) + 1)
+    candidates: list[FragmentOverlap] = []
+    best_length = 0
+
+    for left_index, left_anchor in enumerate(left):
+        current = [0] * (len(right) + 1)
+
+        for right_index, right_anchor in enumerate(right):
+            if left_anchor.key != right_anchor.key:
+                continue
+
+            length = previous[right_index] + 1
+            current[right_index + 1] = length
+
+            overlap = FragmentOverlap(
+                left_start=left_index - length + 1,
+                right_start=right_index - length + 1,
+                length=length,
+            )
+
+            if length > best_length:
+                best_length = length
+                candidates = [overlap]
+            elif length == best_length:
+                candidates.append(overlap)
+
+        previous = current
+
+    if not candidates:
+        return None
+
+    # A parità di lunghezza preferisce la corrispondenza più vicina alla fine
+    # del frammento sinistro e all'inizio di quello destro.
+    return min(
+        candidates,
+        key=lambda overlap: (
+            len(left) - (overlap.left_start + overlap.length),
+            overlap.right_start,
+        ),
+    )
+
+
+def validate_fragment_overlap(
+    overlap: FragmentOverlap | None,
+    left_anchors: Sequence[ItemAnchor],
+    right_anchors: Sequence[ItemAnchor],
+) -> FragmentOverlap:
+    if overlap is None:
+        raise FragmentMergeError(
+            "Nessuna sovrapposizione strutturale trovata fra i frammenti."
+        )
+
+    left_tail = len(left_anchors) - (overlap.left_start + overlap.length)
+    right_prefix = overlap.right_start
+
+    if overlap.length < MIN_OVERLAP_ANCHORS:
+        raise FragmentMergeError(
+            "Sovrapposizione troppo corta per una ricomposizione automatica: "
+            f"{overlap.length} righe strutturali."
+        )
+
+    if left_tail > MAX_EDGE_GAP_ANCHORS or right_prefix > MAX_EDGE_GAP_ANCHORS:
+        raise FragmentMergeError(
+            "La corrispondenza trovata non è ai bordi dei frammenti; "
+            "la fusione automatica sarebbe ambigua."
+        )
+
+    return overlap
+
+
+def is_footer_start_line(line: str) -> bool:
+    return (
+        parse_total_line(-1, line) is not None
+        or IVA_TOTAL_RE.match(line) is not None
+        or PAYMENT_RE.match(line) is not None
+        or PAYMENT_METHOD_ONLY_RE.match(line) is not None
+        or PAYMENT_AMOUNT_LABEL_RE.match(line) is not None
+        or DATETIME_RE.match(line) is not None
+        or DOCUMENT_RE.match(line) is not None
+        or line.upper().startswith("*NS")
+    )
+
+
+def first_footer_line_after(raw_lines: Sequence[str], raw_index: int) -> int | None:
+    for index in range(raw_index + 1, len(raw_lines)):
+        line = raw_lines[index].strip()
+        if line and is_footer_start_line(line):
+            return index
+
+    return None
+
+
+def is_quantity_only_line(line: str) -> bool:
+    return (
+        parse_unit_quantity_line(-1, line) is not None
+        or parse_weight_quantity_line(-1, line) is not None
+    )
+
+
+def unique_suffix_start(
+    right_lines: Sequence[str],
+    right_anchors: Sequence[ItemAnchor],
+    overlap: FragmentOverlap,
+) -> int | None:
+    last_overlap_anchor_index = overlap.right_start + overlap.length - 1
+    last_overlap_anchor = right_anchors[last_overlap_anchor_index]
+    next_anchor_index = last_overlap_anchor_index + 1
+
+    if next_anchor_index < len(right_anchors):
+        next_anchor = right_anchors[next_anchor_index]
+        start = next_anchor.raw_line_index
+
+        # Nella forma OCR normale la quantità è la riga immediatamente prima
+        # dell'anchor descrizione/IVA/importo e va mantenuta nella coda nuova.
+        previous_index = start - 1
+        while previous_index > last_overlap_anchor.raw_line_index:
+            candidate = right_lines[previous_index].strip()
+
+            if not candidate:
+                previous_index -= 1
+                continue
+
+            if is_quantity_only_line(candidate):
+                start = previous_index
+            break
+
+        return start
+
+    return first_footer_line_after(
+        right_lines,
+        last_overlap_anchor.raw_line_index,
+    )
+
+
+def merge_two_raw_fragments(
+    left_lines: Sequence[str],
+    right_lines: Sequence[str],
+) -> FragmentMergeResult:
+    left_anchors = extract_fragment_anchors(left_lines)
+    right_anchors = extract_fragment_anchors(right_lines)
+
+    # Un frammento privo di articoli ma contenente il footer può essere appeso
+    # senza deduplicare righe prodotto.
+    if not right_anchors:
+        footer_start = next(
+            (
+                index
+                for index, raw_line in enumerate(right_lines)
+                if is_footer_start_line(raw_line.strip())
+            ),
+            None,
+        )
+
+        if footer_start is None:
+            raise FragmentMergeError(
+                "Il secondo frammento non contiene né articoli né un footer riconoscibile."
+            )
+
+        return FragmentMergeResult(
+            raw_lines=[*left_lines, *right_lines[footer_start:]],
+            warnings=["footer_aggiunto_da_frammento_separato"],
+        )
+
+    overlap = validate_fragment_overlap(
+        find_longest_contiguous_overlap(left_anchors, right_anchors),
+        left_anchors,
+        right_anchors,
+    )
+
+    suffix_start = unique_suffix_start(right_lines, right_anchors, overlap)
+    suffix = [] if suffix_start is None else list(right_lines[suffix_start:])
+
+    return FragmentMergeResult(
+        raw_lines=[*left_lines, *suffix],
+        warnings=[
+            "frammenti_ricomposti_automaticamente",
+            f"sovrapposizione_verificata_{overlap.length}_righe",
+        ],
+    )
+
+
+def merge_raw_fragments(
+    fragments: Sequence[Sequence[str]],
+) -> FragmentMergeResult:
+    if not fragments:
+        raise FragmentMergeError("Nessun frammento da ricomporre.")
+
+    merged_lines = list(fragments[0])
+    warnings: list[str] = []
+
+    for fragment in fragments[1:]:
+        result = merge_two_raw_fragments(merged_lines, fragment)
+        merged_lines = result.raw_lines
+
+        for warning in result.warnings:
+            append_warning_once(warnings, warning)
+
+    return FragmentMergeResult(raw_lines=merged_lines, warnings=warnings)
+
+
+def load_transcription(path: Path) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(f"File non trovato: {path}")
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    raw_lines = data.get("raw_lines")
+
+    if not isinstance(raw_lines, list) or not all(
+        isinstance(line, str) for line in raw_lines
+    ):
+        raise ValueError(f"{path}: 'raw_lines' deve essere una lista di stringhe")
+
+    return data
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        print(
+            "Uso: python scripts/parse_scontrino_raw.py "
+            "<trascrizione_raw_1.json> [<trascrizione_raw_2.json> ...]"
+        )
+        sys.exit(1)
+
+    input_paths = [Path(value) for value in sys.argv[1:]]
+
+    try:
+        inputs = [(path, load_transcription(path)) for path in input_paths]
+
+        if len(inputs) == 1:
+            raw_lines = inputs[0][1]["raw_lines"]
+            merge_warnings: list[str] = []
+        else:
+            merge_result = merge_raw_fragments(
+                [data["raw_lines"] for _, data in inputs]
+            )
+            raw_lines = merge_result.raw_lines
+            merge_warnings = merge_result.warnings
+
+        first_input_path = inputs[0][0]
+        parsed = parse_raw_lines(
+            raw_lines,
+            first_input_path,
+            source_images=merge_source_images(inputs),
+            initial_warnings=merge_warnings,
+        )
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+        print(f"Errore: {exc}", file=sys.stderr)
+        sys.exit(2)
+
     PARSED_DIR.mkdir(exist_ok=True)
-    output_path = PARSED_DIR / f"{output_stem_from_input_path(input_path)}.parsed.json"
+    output_path = (
+        PARSED_DIR
+        / f"{output_stem_from_input_path(first_input_path)}.parsed.json"
+    )
 
     output_path.write_text(
         json.dumps(parsed, ensure_ascii=False, indent=2) + "\n",
