@@ -7,6 +7,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+from scripts.receipt_groups import (
+    DEFAULT_GROUPS_DIR,
+    DEFAULT_TRANSCRIPTIONS_DIR,
+    load_receipt_groups,
+)
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PARSED_DIR = PROJECT_ROOT / "parsed_receipts"
@@ -109,21 +115,48 @@ def flatten_receipt(receipt: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def main() -> None:
-    EXPORTS_DIR.mkdir(exist_ok=True)
+def receipt_id_from_parsed_path(path: Path) -> str:
+    return path.name.removesuffix(".parsed.json")
+
+
+def export_items_csv(
+    *,
+    parsed_dir: Path = PARSED_DIR,
+    output_csv: Path = OUTPUT_CSV,
+    groups_dir: Path = DEFAULT_GROUPS_DIR,
+    transcriptions_dir: Path = DEFAULT_TRANSCRIPTIONS_DIR,
+) -> int:
+    registry = load_receipt_groups(
+        groups_dir=groups_dir,
+        transcriptions_dir=transcriptions_dir,
+        require_transcriptions=False,
+    )
 
     rows: list[dict[str, Any]] = []
 
-    for path in sorted(PARSED_DIR.glob("*.parsed.json")):
+    for path in sorted(parsed_dir.glob("*.parsed.json")):
+        receipt_id = receipt_id_from_parsed_path(path)
+        if receipt_id in registry.obsolete_fragment_ids:
+            print(
+                f"SKIP {path}: parsed autonomo di un frammento raggruppato"
+            )
+            continue
+
         receipt = load_json(path)
         rows.extend(flatten_receipt(receipt))
 
-    with OUTPUT_CSV.open("w", encoding="utf-8", newline="") as f:
+    output_csv.parent.mkdir(parents=True, exist_ok=True)
+    with output_csv.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
         writer.writeheader()
         writer.writerows(rows)
 
-    print(f"Esportate {len(rows)} righe in {OUTPUT_CSV}")
+    print(f"Esportate {len(rows)} righe in {output_csv}")
+    return len(rows)
+
+
+def main() -> None:
+    export_items_csv()
 
 
 if __name__ == "__main__":
