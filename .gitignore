@@ -37,3 +37,21 @@ trascrizioni/
 
 enriched_risultato.txt
 matchings.txt
+
+# Dati locali e derivati da scontrini reali
+receipt_groups/
+trascrizioni_ricomposte/
+warnings.json
+
+data/consumption_observations.csv
+data/item_quantity_overrides.csv
+data/manual_items.csv
+
+# Materiale documentale derivato da dati reali
+#docs/images/20260607_154438_prep.jpeg
+#docs/images/spesa_per_funzione.png
+#docs/images/spesa_per_prodotto.png
+
+# File locali accidentali
+#list.txt
+*:Zone.Identifier
