@@ -13,6 +13,7 @@ __pycache__/
 *.pyc
 *.sublime-workspace
 *.sublime-project
+spesa.code-workspace
 .stfolder
 
 
