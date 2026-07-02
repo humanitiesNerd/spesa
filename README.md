@@ -92,6 +92,27 @@ Everything after transcription is handled by local deterministic code. The parse
 
 There is no alternative OCR backend yet. The raw-line JSON format provides a clear boundary where another OCR implementation could be added later.
 
+### Receipts split across multiple photos
+
+A logical receipt may be represented by several overlapping photographs. These relationships are declared explicitly in `receipt_groups/*.json`; they are never inferred merely from nearby timestamps.
+
+For grouped receipts, the folder pipeline performs OCR on each image separately, recomposes the ordered raw lines, and parses only the resulting logical receipt:
+
+```text
+photo A → trascrizioni/A.json ┐
+                              ├→ trascrizioni_ricomposte/RECEIPT.json
+photo B → trascrizioni/B.json ┘                    ↓
+                                  parsed_receipts/RECEIPT.parsed.json
+```
+
+Run the folder pipeline with:
+
+```bash
+uv run python -m scripts.processa_cartella scontrini_originali/
+```
+
+Individual fragment transcriptions remain inspectable OCR artifacts. They are not exported as independent purchases, and historical parsed files belonging to non-canonical fragments are ignored by `scripts.export_items_csv`.
+
 This separation is intentional. An earlier version asked the model to both read and interpret each receipt. Its output was often plausible, but harder to reproduce, test and debug. Keeping OCR and parsing separate preserves inspectable intermediate files and makes parser behavior testable with fixtures.
 
 ## Real example
@@ -170,12 +191,14 @@ When an edge case appears, it is added as a versioned fixture and protected by a
 ## Project structure
 
 ```text
-fixtures/             versioned test fixtures
-scripts/              Python scripts
-scontrini_originali/  original receipt images
-trascrizioni/         raw OCR JSON (gitignored)
-parsed_receipts/      parsed output (gitignored)
-tests/                pytest test suite
+fixtures/                  versioned test fixtures
+receipt_groups/            manifests for logical receipts split across images
+scripts/                   Python scripts
+scontrini_originali/       original receipt images
+trascrizioni/              OCR JSON for individual images (gitignored)
+trascrizioni_ricomposte/   OCR JSON for recomposed logical receipts (gitignored)
+parsed_receipts/           one parsed output per logical receipt (gitignored)
+tests/                     pytest test suite
 ```
 
 ## Roadmap

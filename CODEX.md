@@ -109,6 +109,52 @@ La rappresentazione raw deve preservare:
 
 Non “correggere” silenziosamente ciò che appare strano nello scontrino.
 
+#### Scontrini composti da più immagini
+
+I raggruppamenti sono dichiarati esplicitamente in:
+
+```text
+receipt_groups/
+```
+
+Ogni manifest definisce un solo `receipt_id` logico e almeno due frammenti ordinati. Il registro condiviso è implementato in:
+
+```text
+scripts/receipt_groups.py
+```
+
+La pipeline di cartella è orchestrata da:
+
+```text
+scripts/processa_cartella.py
+```
+
+Invarianti da conservare:
+
+- ogni immagine può produrre una trascrizione OCR individuale;
+- un gruppo produce una sola trascrizione ricomposta;
+- un gruppo produce un solo parsed JSON, chiamato con il `receipt_id` canonico;
+- i frammenti non devono essere parsati autonomamente;
+- una trascrizione individuale già presente deve essere riutilizzata;
+- il parsed canonico già presente fa saltare l'intero gruppo;
+- un frammento mancante o un errore OCR fa fallire il gruppo senza produrre ricevute parziali;
+- i gruppi che non coinvolgono immagini della cartella corrente devono essere ignorati.
+
+La ricomposizione riutilizzabile è esposta da:
+
+```text
+scripts/group_receipt_transcriptions.py
+compose_receipt_group(...)
+```
+
+Gli output sono separati per ruolo:
+
+```text
+trascrizioni/              OCR delle singole immagini
+trascrizioni_ricomposte/   OCR dello scontrino logico
+parsed_receipts/           dati strutturati dello scontrino logico
+```
+
 ---
 
 ### 3. Parsing deterministico
@@ -202,6 +248,8 @@ L'output principale è nella directory:
 ```text
 exports/
 ```
+
+L'export deve caricare il registro `receipt_groups` e ignorare eventuali parsed storici degli ID presenti in `obsolete_fragment_ids`. Non deve cancellarli automaticamente: deve segnalarli e non esportarli, così un vecchio artefatto non duplica gli articoli dello scontrino canonico.
 
 ---
 
