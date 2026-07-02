@@ -1178,6 +1178,36 @@ def receipt_id_from_input_data(data: dict, input_path: Path) -> str:
     return receipt_id
 
 
+def parse_transcription(input_path: Path) -> dict:
+    data = load_transcription(input_path)
+    return parse_raw_lines(
+        data["raw_lines"],
+        input_path,
+        source_images=source_images_from_input(data, input_path),
+        initial_warnings=warnings_from_input(data, input_path),
+        receipt_id=receipt_id_from_input_data(data, input_path),
+    )
+
+
+def save_parsed_receipt(
+    parsed: dict,
+    input_path: Path,
+    *,
+    output_dir: Path | None = None,
+) -> Path:
+    target_dir = PARSED_DIR if output_dir is None else output_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+    output_path = (
+        target_dir
+        / f"{output_stem_from_input_path(input_path)}.parsed.json"
+    )
+    output_path.write_text(
+        json.dumps(parsed, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return output_path
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         print(
@@ -1189,28 +1219,11 @@ def main() -> None:
     input_path = Path(sys.argv[1])
 
     try:
-        data = load_transcription(input_path)
-        parsed = parse_raw_lines(
-            data["raw_lines"],
-            input_path,
-            source_images=source_images_from_input(data, input_path),
-            initial_warnings=warnings_from_input(data, input_path),
-            receipt_id=receipt_id_from_input_data(data, input_path),
-        )
+        parsed = parse_transcription(input_path)
+        output_path = save_parsed_receipt(parsed, input_path)
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
         print(f"Errore: {exc}", file=sys.stderr)
         sys.exit(2)
-
-    PARSED_DIR.mkdir(exist_ok=True)
-    output_path = (
-        PARSED_DIR
-        / f"{output_stem_from_input_path(input_path)}.parsed.json"
-    )
-
-    output_path.write_text(
-        json.dumps(parsed, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
 
     print(json.dumps(parsed, ensure_ascii=False, indent=2))
     print(f"\nSalvato in: {output_path}")

@@ -4,38 +4,52 @@ import sys
 
 from scripts.ocr_scontrino import ocr_scontrino, save_transcription
 from scripts.parse_scontrino_raw import (
-    parse_raw_lines,
-    PARSED_DIR,
+    filename_timestamp,
+    parse_transcription,
+    save_parsed_receipt,
 )
 
 
-def save_parsed(data: dict, image_path: Path) -> Path:
-    PARSED_DIR.mkdir(exist_ok=True)
-
-    output_path = PARSED_DIR / f"{image_path.stem}.parsed.json"
-
-    output_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+def trascrivi_scontrino(image_path: Path) -> dict:
+    raw_data = dict(ocr_scontrino(image_path))
+    raw_data.setdefault("receipt_id", image_path.stem)
+    raw_data.setdefault(
+        "source_images",
+        [
+            {
+                "filename": image_path.name,
+                "timestamp": filename_timestamp(image_path),
+            }
+        ],
     )
-
-    return output_path
-
-
-def processa_scontrino(image_path: Path) -> dict:
-    raw_data = ocr_scontrino(image_path)
 
     transcription_path = save_transcription(raw_data, image_path)
 
-    parsed_data = parse_raw_lines(raw_data["raw_lines"], transcription_path)
-
-    parsed_path = save_parsed(parsed_data, image_path)
-
     return {
         "ocr": raw_data,
-        "parsed": parsed_data,
         "transcription_path": transcription_path,
+    }
+
+
+def processa_trascrizione(transcription_path: Path) -> dict:
+    parsed_data = parse_transcription(transcription_path)
+    parsed_path = save_parsed_receipt(parsed_data, transcription_path)
+
+    return {
+        "parsed": parsed_data,
         "parsed_path": parsed_path,
+    }
+
+
+def processa_scontrino(image_path: Path) -> dict:
+    transcription_result = trascrivi_scontrino(image_path)
+    parsing_result = processa_trascrizione(
+        transcription_result["transcription_path"]
+    )
+
+    return {
+        **transcription_result,
+        **parsing_result,
     }
 
 
