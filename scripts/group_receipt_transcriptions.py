@@ -10,6 +10,14 @@ import re
 import sys
 from collections.abc import Sequence
 
+from scripts.receipt_groups import (
+    FragmentSpec,
+    ReceiptGroup,
+    ReceiptGroupError,
+    load_receipt_group,
+    resolve_manifest_path,
+)
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TRANSCRIPTIONS_DIR = PROJECT_ROOT / "trascrizioni"
@@ -41,7 +49,6 @@ WEIGHT_QUANTITY_ONLY_RE = re.compile(
 )
 
 FILENAME_TIMESTAMP_RE = re.compile(r"(?P<date>\d{8})[_-]?(?P<time>\d{6})")
-SAFE_RECEIPT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 DATE_TIME_LINE_RE = re.compile(
     r"^\d{2}[-/]\d{2}[-/]\d{4}\s+\d{2}:\d{2}(?::\d{2})?\s*$"
 )
@@ -58,15 +65,7 @@ PREFERRED_IMAGE_EXTENSIONS = (
 )
 
 
-class GroupingError(ValueError):
-    """Errore leggibile dall'utente durante la ricomposizione."""
-
-
-@dataclass(frozen=True)
-class FragmentSpec:
-    fragment_id: str
-    transcription_path: Path
-    image_name: str | None
+GroupingError = ReceiptGroupError
 
 
 @dataclass(frozen=True)
@@ -476,118 +475,6 @@ def merge_raw_fragments(fragments: Sequence[LoadedFragment]) -> MergeResult:
     return MergeResult(raw_lines=merged_lines, steps=steps, warnings=warnings)
 
 
-def resolve_manifest_path(value: str, groups_dir: Path) -> Path:
-    candidate = Path(value)
-    if candidate.exists():
-        return candidate.resolve()
-
-    if candidate.suffix.lower() == ".json":
-        grouped_candidate = groups_dir / candidate.name
-    else:
-        grouped_candidate = groups_dir / f"{value}.json"
-
-    return grouped_candidate.resolve()
-
-
-def resolve_transcription_path(value: str, transcriptions_dir: Path) -> Path:
-    candidate = Path(value)
-
-    if candidate.is_absolute():
-        return candidate
-
-    if len(candidate.parts) > 1:
-        project_candidate = PROJECT_ROOT / candidate
-        if project_candidate.exists():
-            return project_candidate
-
-    return transcriptions_dir / candidate.name
-
-
-def parse_fragment_spec(entry: object, transcriptions_dir: Path) -> FragmentSpec:
-    if isinstance(entry, str):
-        transcription_name = entry if entry.endswith(".json") else f"{entry}.json"
-        fragment_id = Path(transcription_name).stem
-        return FragmentSpec(
-            fragment_id=fragment_id,
-            transcription_path=resolve_transcription_path(
-                transcription_name,
-                transcriptions_dir,
-            ),
-            image_name=None,
-        )
-
-    if not isinstance(entry, dict):
-        raise GroupingError(
-            "Ogni elemento di 'fragments' deve essere una stringa oppure un oggetto."
-        )
-
-    raw_id = entry.get("id")
-    raw_transcription = entry.get("transcription")
-    raw_image = entry.get("image")
-
-    if raw_transcription is None and raw_id is None:
-        raise GroupingError(
-            "Un frammento oggetto deve contenere almeno 'id' o 'transcription'."
-        )
-
-    if raw_transcription is None:
-        raw_transcription = f"{raw_id}.json"
-
-    if not isinstance(raw_transcription, str):
-        raise GroupingError("Il campo 'transcription' deve essere una stringa.")
-
-    fragment_id = str(raw_id) if raw_id is not None else Path(raw_transcription).stem
-    image_name = None if raw_image is None else str(raw_image)
-
-    return FragmentSpec(
-        fragment_id=fragment_id,
-        transcription_path=resolve_transcription_path(
-            raw_transcription,
-            transcriptions_dir,
-        ),
-        image_name=image_name,
-    )
-
-
-def load_manifest(
-    manifest_path: Path,
-    transcriptions_dir: Path,
-) -> tuple[str, list[FragmentSpec], dict]:
-    if not manifest_path.exists():
-        raise GroupingError(f"Registro non trovato: {manifest_path}")
-
-    try:
-        data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise GroupingError(f"JSON non valido in {manifest_path}: {exc}") from exc
-
-    if not isinstance(data, dict):
-        raise GroupingError("Il registro deve contenere un oggetto JSON.")
-
-    receipt_id = data.get("receipt_id")
-    fragments_data = data.get("fragments")
-
-    if not isinstance(receipt_id, str) or not receipt_id:
-        raise GroupingError("Il registro deve contenere 'receipt_id' non vuoto.")
-
-    if SAFE_RECEIPT_ID_RE.fullmatch(receipt_id) is None:
-        raise GroupingError(f"receipt_id non valido: {receipt_id!r}")
-
-    if not isinstance(fragments_data, list) or len(fragments_data) < 2:
-        raise GroupingError("'fragments' deve contenere almeno due elementi.")
-
-    specs = [
-        parse_fragment_spec(entry, transcriptions_dir)
-        for entry in fragments_data
-    ]
-
-    transcription_paths = [spec.transcription_path.resolve() for spec in specs]
-    if len(set(transcription_paths)) != len(transcription_paths):
-        raise GroupingError("Il registro contiene trascrizioni duplicate.")
-
-    return receipt_id, specs, data
-
-
 def load_fragment(spec: FragmentSpec) -> LoadedFragment:
     path = spec.transcription_path
     if not path.exists():
@@ -788,6 +675,32 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def compose_receipt_group(
+    group: ReceiptGroup,
+    *,
+    originals_dir: Path = DEFAULT_ORIGINALS_DIR,
+    output_dir: Path = DEFAULT_OUTPUT_DIR,
+) -> Path:
+    fragments = [load_fragment(spec) for spec in group.fragments]
+    merge_result = merge_raw_fragments(fragments)
+    output = build_output(
+        receipt_id=group.receipt_id,
+        manifest_path=group.manifest_path,
+        fragments=fragments,
+        merge_result=merge_result,
+        originals_dir=originals_dir.resolve(),
+    )
+
+    output_dir = output_dir.resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / f"{group.receipt_id}.json"
+    output_path.write_text(
+        json.dumps(output, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return output_path
+
+
 def run(args: argparse.Namespace) -> Path:
     transcriptions_dir = args.transcriptions_dir.resolve()
     originals_dir = args.originals_dir.resolve()
@@ -795,27 +708,12 @@ def run(args: argparse.Namespace) -> Path:
     groups_dir = args.groups_dir.resolve()
 
     manifest_path = resolve_manifest_path(args.manifest, groups_dir)
-    receipt_id, specs, _manifest_data = load_manifest(
-        manifest_path,
-        transcriptions_dir,
-    )
-    fragments = [load_fragment(spec) for spec in specs]
-    merge_result = merge_raw_fragments(fragments)
-    output = build_output(
-        receipt_id=receipt_id,
-        manifest_path=manifest_path,
-        fragments=fragments,
-        merge_result=merge_result,
+    group = load_receipt_group(manifest_path, transcriptions_dir)
+    return compose_receipt_group(
+        group,
         originals_dir=originals_dir,
+        output_dir=output_dir,
     )
-
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"{receipt_id}.json"
-    output_path.write_text(
-        json.dumps(output, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    return output_path
 
 
 def main() -> None:

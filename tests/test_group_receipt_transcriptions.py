@@ -6,9 +6,11 @@ import pytest
 
 from scripts.group_receipt_transcriptions import (
     GroupingError,
+    compose_receipt_group,
     merge_two_raw_fragments,
     run,
 )
+from scripts.receipt_groups import load_receipt_group
 
 
 LEFT_FRAGMENT = [
@@ -120,6 +122,104 @@ def test_merge_can_append_a_footer_only_fragment():
     assert step.appended_from_line == 0
     assert "footer_aggiunto_da_frammento_separato" in warnings
 
+
+
+def test_compose_receipt_group_can_be_called_as_a_python_api(tmp_path):
+    transcriptions_dir = tmp_path / "trascrizioni"
+    originals_dir = tmp_path / "scontrini_originali"
+    groups_dir = tmp_path / "receipt_groups"
+    output_dir = tmp_path / "trascrizioni_ricomposte"
+
+    for directory in (transcriptions_dir, originals_dir, groups_dir):
+        directory.mkdir()
+
+    write_transcription(
+        transcriptions_dir / "20260701_123000.json",
+        LEFT_FRAGMENT,
+    )
+    write_transcription(
+        transcriptions_dir / "20260701_123005.json",
+        RIGHT_FRAGMENT,
+    )
+
+    manifest_path = groups_dir / "20260701_123000.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "receipt_id": "20260701_123000",
+                "fragments": [
+                    {
+                        "id": "20260701_123000",
+                        "image": "20260701_123000.heic",
+                    },
+                    {
+                        "id": "20260701_123005",
+                        "image": "20260701_123005.heic",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    group = load_receipt_group(manifest_path, transcriptions_dir)
+    output_path = compose_receipt_group(
+        group,
+        originals_dir=originals_dir,
+        output_dir=output_dir,
+    )
+
+    assert output_path == output_dir / "20260701_123000.json"
+    output = json.loads(output_path.read_text(encoding="utf-8"))
+    assert output["receipt_id"] == "20260701_123000"
+    assert output["source_images"] == [
+        {
+            "filename": "20260701_123000.heic",
+            "timestamp": "2026-07-01T12:30:00",
+        },
+        {
+            "filename": "20260701_123005.heic",
+            "timestamp": "2026-07-01T12:30:05",
+        },
+    ]
+
+
+def test_compose_receipt_group_reports_a_missing_transcription(tmp_path):
+    transcriptions_dir = tmp_path / "trascrizioni"
+    groups_dir = tmp_path / "receipt_groups"
+    output_dir = tmp_path / "trascrizioni_ricomposte"
+    transcriptions_dir.mkdir()
+    groups_dir.mkdir()
+
+    write_transcription(
+        transcriptions_dir / "20260701_123000.json",
+        LEFT_FRAGMENT,
+    )
+    manifest_path = groups_dir / "20260701_123000.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "receipt_id": "20260701_123000",
+                "fragments": [
+                    "20260701_123000",
+                    "20260701_123005",
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    group = load_receipt_group(
+        manifest_path,
+        transcriptions_dir,
+        require_transcriptions=False,
+    )
+
+    with pytest.raises(GroupingError, match="Trascrizione non trovata"):
+        compose_receipt_group(
+            group,
+            output_dir=output_dir,
+        )
 
 def test_run_reads_the_manifest_and_writes_a_recomposed_transcription(tmp_path):
     transcriptions_dir = tmp_path / "trascrizioni"
@@ -235,7 +335,7 @@ def test_run_refuses_duplicate_transcriptions_in_the_manifest(tmp_path):
         encoding="utf-8",
     )
 
-    with pytest.raises(GroupingError, match="trascrizioni duplicate"):
+    with pytest.raises(GroupingError, match="fragment_id duplicati"):
         run(
             argparse.Namespace(
                 manifest=str(manifest_path),
