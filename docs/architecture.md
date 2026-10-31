@@ -244,8 +244,25 @@ Incomplete input is not automatically invalid input.
 
 The item area accepts both price-column headers and the exact header
 `DESCRIZIONE IVA EURO`, allowing case and whitespace variations. The final
-`TOTALE COMPLESSIVO` label is recognized regardless of letter case. These
-variations do not change the comma-decimal monetary format.
+`TOTALE COMPLESSIVO` label is recognized regardless of letter case. Monetary
+amounts accept a comma or a dot as the decimal separator, with two decimal
+places for amounts and two or three for unit prices.
+
+In addition to percentage-before-price rows, the parser accepts
+`DESCRIPTION 2,40 B` and `DESCRIPTION 2.40 B`: the final letter is preserved as
+`vat_code`. Numeric VAT rates are resolved only from an explicit, unambiguous
+legend such as `B: IVA 10,00%` or `B: IVA 10.00%`, including legends printed
+after the total. Codes without a numeric legend, such as a ventilation code,
+keep `vat_rate=null` and the item warning `aliquota_iva_non_determinata`.
+Conflicting legends produce `legenda_iva_ambigua:<code>`. Non-integer rates
+are not truncated to the integer VAT field: they remain unresolved with
+`aliquota_iva_non_supportata:<code>`.
+
+Dates also accept `dd/mm/yy` or `dd/mm/yyyy` followed by `hh:mm`, optionally
+with `DOC. number-number` on the same line. Two-digit years follow Python's
+`strptime` convention (`00`–`68` are 2000–2068, `69`–`99` are 1969–1999).
+Invalid calendar dates or times produce `data_ora_non_valida`; the filename
+is not substituted for the printed date.
 
 ### Parsed receipt contract
 
@@ -326,6 +343,14 @@ An item discount is allocated only when the parser has a supported association,
 currently including adjacency and compatible VAT information. The item then
 records its gross amount, discount amount, and net amount, while the discount
 records `applied_to_line_index`.
+
+For the price-then-code layout, `SCONTO OFFERTA -0,60` (or `-0.60`) without
+a VAT field is allocated only to an item immediately preceding it in the
+source, or to that item's consecutive discount lines. A gap leaves the
+discount explicit and unallocated. `SUBTOTAL` and `SUBTOTALE` do not create
+additional items. An explicit `SCONTI/MAGG. - RIEPILOGO IVA` or `RIEPILOGO IVA`
+header ends the item area: repeated discounts in the fiscal summary are not
+counted again, while a following final total is still recognized.
 
 Receipt-wide discounts remain scoped to the receipt. Discounts that cannot be
 safely allocated remain explicit and produce warnings rather than being forced

@@ -19,6 +19,7 @@ from scripts.receipt_grammars.common import (
     PAYMENT_RE,
     DOCUMENT_RE,
     DATETIME_RE,
+    SLASH_DATETIME_RE,
     PIVA_RE,
     WEIGHT_QTY_RE,
     SERVICE_RE,
@@ -37,6 +38,16 @@ ITEM_VAT_RE = rf"(?:{VAT_RE}|[A-Z]{{2}}\*)"
 
 ITEM_RE = re.compile(
     rf"^(?P<desc>.+?)\s+(?P<iva>{ITEM_VAT_RE})\s+(?P<price>{PRICE_RE})$"
+)
+PRICE_VAT_CODE_ITEM_RE = re.compile(
+    rf"^(?P<desc>.+?)\s+(?P<price>{PRICE_RE})\s+(?P<iva>[A-Z])$"
+)
+VAT_LEGEND_RE = re.compile(
+    r"^(?P<code>[A-Z]):\s*IVA\s+(?P<rate>\d+(?:[.,]\d{1,2})?)%$"
+)
+TAX_SUMMARY_HEADER_RE = re.compile(
+    r"^(?:SCONTI/MAGG\.\s*-\s*)?RIEPILOGO\s+IVA$",
+    re.IGNORECASE,
 )
 
 UNIT_QTY_RE = re.compile(
@@ -75,6 +86,10 @@ WEIGHT_QTY_AMOUNT_RE = re.compile(
 DISCOUNT_RE = re.compile(
     rf"^(?:\*\s*)?(?P<desc>Sconto promo|.+?)\s+"
     rf"(?P<iva>\d+%)\s+(?P<amount>{DISCOUNT_AMOUNT_RE})$",
+    re.IGNORECASE,
+)
+OFFER_DISCOUNT_RE = re.compile(
+    rf"^(?P<desc>SCONTO\s+OFFERTA)\s+(?P<amount>{DISCOUNT_AMOUNT_RE})$",
     re.IGNORECASE,
 )
 
@@ -139,7 +154,7 @@ class DiscountLine:
     line_index: int
     raw_line: str
     description_raw: str
-    vat_rate: int
+    vat_rate: int | None
     amount: float
 
 
@@ -223,7 +238,11 @@ def parse_item_vat(value: str) -> tuple[int | None, str | None]:
 
 
 def parse_datetime(date_value: str, time_value: str) -> str:
-    parsed = datetime.strptime(f"{date_value} {time_value}", "%d-%m-%Y %H:%M")
+    date_format = "%d-%m-%Y"
+    if "/" in date_value:
+        year_length = len(date_value.rsplit("/", 1)[1])
+        date_format = "%d/%m/%Y" if year_length == 4 else "%d/%m/%y"
+    parsed = datetime.strptime(f"{date_value} {time_value}", f"{date_format} %H:%M")
     return parsed.isoformat(timespec="seconds")
 
 
@@ -396,7 +415,7 @@ def parse_quantity_amount_line(
 
 
 def parse_discount_line(line_index: int, line: str) -> DiscountLine | None:
-    match = DISCOUNT_RE.match(line)
+    match = DISCOUNT_RE.match(line) or OFFER_DISCOUNT_RE.match(line)
 
     if not match:
         return None
@@ -405,7 +424,11 @@ def parse_discount_line(line_index: int, line: str) -> DiscountLine | None:
         line_index=line_index,
         raw_line=line,
         description_raw=match.group("desc"),
-        vat_rate=vat_rate_to_int(match.group("iva")),
+        vat_rate=(
+            vat_rate_to_int(match.group("iva"))
+            if "iva" in match.groupdict()
+            else None
+        ),
         amount=euro_to_float(match.group("amount")),
     )
 
@@ -449,7 +472,7 @@ def parse_service_line(line_index: int, line: str) -> ServiceLine | None:
 
 
 def parse_item_line(line_index: int, line: str) -> ItemLine | None:
-    match = ITEM_RE.match(line)
+    match = ITEM_RE.match(line) or PRICE_VAT_CODE_ITEM_RE.match(line)
 
     if not match:
         return None
@@ -525,7 +548,7 @@ def is_summary_line(line: str) -> bool:
     normalized = re.sub(r"[\s-]+", "", line.upper())
     return (
         normalized.startswith("VALORESCONTI")
-        or normalized.startswith("SUBTOTALE")
+        or normalized.startswith("SUBTOTAL")
     )
 
 
@@ -556,6 +579,7 @@ def is_structured_metadata_line(line: str) -> bool:
         is_address_line(line)
         or PIVA_RE.match(line) is not None
         or DATETIME_RE.match(line) is not None
+        or SLASH_DATETIME_RE.match(line) is not None
         or DOCUMENT_RE.match(line) is not None
         or IVA_TOTAL_RE.match(line) is not None
         or PAYMENT_RE.match(line) is not None
@@ -686,7 +710,9 @@ def parse_split_payment(raw_lines: list[str], metadata: dict) -> None:
             return
 
 
-def parse_structured_metadata(raw_lines: list[str], metadata: dict) -> None:
+def parse_structured_metadata(
+    raw_lines: list[str], metadata: dict, warnings: list[str]
+) -> None:
     """Estrae indirizzo, P. IVA, data, documento, IVA e pagamento."""
     for raw_line in raw_lines:
         line = raw_line.strip()
@@ -705,12 +731,18 @@ def parse_structured_metadata(raw_lines: list[str], metadata: dict) -> None:
             negozio["piva"] = piva_match.group("piva")
             continue
 
-        datetime_match = DATETIME_RE.match(line)
+        datetime_match = DATETIME_RE.match(line) or SLASH_DATETIME_RE.match(line)
         if datetime_match:
-            metadata["data_ora"] = parse_datetime(
-                datetime_match.group("date"),
-                datetime_match.group("time"),
-            )
+            try:
+                metadata["data_ora"] = parse_datetime(
+                    datetime_match.group("date"),
+                    datetime_match.group("time"),
+                )
+            except ValueError:
+                append_warning_once(warnings, "data_ora_non_valida")
+            number = datetime_match.groupdict().get("number")
+            if number is not None:
+                metadata["numero_documento"] = number
             continue
 
         document_match = DOCUMENT_RE.match(line)
@@ -761,10 +793,33 @@ def parse_metadata(raw_lines: list[str]) -> tuple[dict, list[str]]:
 
     header_lines = collect_header_lines(raw_lines)
     assign_store_identity(metadata, header_lines)
-    parse_structured_metadata(raw_lines, metadata)
+    parse_structured_metadata(raw_lines, metadata, warnings)
     validate_store_metadata(metadata, warnings)
 
     return metadata, warnings
+
+
+def collect_vat_rates(raw_lines: list[str], warnings: list[str]) -> dict[str, int]:
+    """Usa solo aliquote numeriche univoche esplicitate nella legenda."""
+    candidates: dict[str, set[Decimal]] = {}
+    for line in raw_lines:
+        match = VAT_LEGEND_RE.fullmatch(line.strip())
+        if match is not None:
+            candidates.setdefault(match.group("code"), set()).add(
+                euro_to_decimal(match.group("rate"))
+            )
+
+    rates: dict[str, int] = {}
+    for code, values in candidates.items():
+        if len(values) != 1:
+            append_warning_once(warnings, f"legenda_iva_ambigua:{code}")
+            continue
+        rate = next(iter(values))
+        if rate != rate.to_integral_value():
+            append_warning_once(warnings, f"aliquota_iva_non_supportata:{code}")
+            continue
+        rates[code] = int(rate)
+    return rates
 
 
 def split_receipt_datetime(value: str | None) -> dict:
@@ -898,7 +953,21 @@ def apply_discount_to_last_matching_item(
     items: list[dict],
     warnings: list[str],
 ) -> None:
-    if items and items[-1]["vat_rate"] == discount["vat_rate"]:
+    matching_item = False
+    if items:
+        last_item = items[-1]
+        if discount["vat_rate"] is not None:
+            matching_item = last_item["vat_rate"] == discount["vat_rate"]
+        else:
+            # Lo sconto senza IVA è ammesso solo nel nuovo layout e sulla
+            # riga immediatamente successiva all'articolo (o al suo sconto).
+            matching_item = (
+                len(last_item.get("vat_code", "")) == 1
+                and discount["line_index"]
+                == last_item["line_index"] + len(last_item["raw_lines"])
+            )
+
+    if matching_item:
         last_item = items[-1]
 
         last_item["discount_amount"] = round(
@@ -927,6 +996,7 @@ def is_description_only_line(line: str) -> bool:
         or is_summary_line(line)
         or parse_total_line(-1, line) is not None
         or DATETIME_RE.match(line) is not None
+        or SLASH_DATETIME_RE.match(line) is not None
         or DOCUMENT_RE.match(line) is not None
         or IVA_TOTAL_RE.match(line) is not None
         or PAYMENT_RE.match(line) is not None
@@ -969,6 +1039,7 @@ def parse_raw_lines(
         ]
 
     metadata, warnings = parse_metadata(raw_lines)
+    vat_rates = collect_vat_rates(raw_lines, warnings)
     for warning in initial_warnings:
         append_warning_once(warnings, warning)
 
@@ -985,6 +1056,10 @@ def parse_raw_lines(
         line = raw_line.strip()
 
         if not line or is_separator_line(line):
+            continue
+
+        if TAX_SUMMARY_HEADER_RE.fullmatch(line):
+            in_items_area = False
             continue
 
         if is_summary_line(line):
@@ -1073,7 +1148,12 @@ def parse_raw_lines(
             continue
 
         if isinstance(parsed, ItemLine):
-            items.append(build_item_from_item_line(parsed, pending_qty))
+            item = build_item_from_item_line(parsed, pending_qty)
+            if parsed.vat_code is not None and len(parsed.vat_code) == 1:
+                item["vat_rate"] = vat_rates.get(parsed.vat_code)
+                if item["vat_rate"] is None:
+                    item["warnings"].append("aliquota_iva_non_determinata")
+            items.append(item)
             pending_qty = None
             continue
 

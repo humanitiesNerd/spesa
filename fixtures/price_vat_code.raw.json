@@ -1,0 +1,14 @@
+{
+  "raw_lines": [
+    "NEGOZIO ESEMPIO",
+    "DESCRIZIONE PREZZO(€) IVA",
+    "PRODOTTO GENERICO       2,40 B",
+    "SACCHETTO              0,10 A",
+    "TOTALE COMPLESSIVO     2,50",
+    "DI CUI IVA             0,24",
+    "PAGAMENTO ELETTRONICO  2,50",
+    "A: IVA 22,00%",
+    "B: IVA 10,00%",
+    "30/08/26 12:18 DOC.0001-0002"
+  ]
+}

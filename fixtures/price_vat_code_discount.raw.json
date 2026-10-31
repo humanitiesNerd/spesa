@@ -1,0 +1,16 @@
+{
+  "raw_lines": [
+    "NEGOZIO ESEMPIO",
+    "DESCRIZIONE PREZZO(€) IVA",
+    "PRODOTTO GENERICO       3.40 D",
+    "SCONTO OFFERTA         -0.60",
+    "SUBTOTAL                2.80",
+    "------------------------------------------",
+    "SCONTI/MAGG. - RIEPILOGO IVA",
+    "IVA 4.00%              -0.60 D",
+    "------------------------------------------",
+    "TOTALE COMPLESSIVO      2.80",
+    "D: IVA 4.00%",
+    "30/08/26 12:18 DOC. 0001-0002"
+  ]
+}
