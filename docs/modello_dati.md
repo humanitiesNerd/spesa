@@ -273,6 +273,12 @@ OCR sia corretta.
 
 ---
 
+## Intestazioni e totale
+
+Il parser riconosce anche `DESCRIZIONE IVA EURO`, con variazioni di maiuscole
+e spazi. La dicitura `TOTALE COMPLESSIVO` accetta maiuscole e minuscole; il
+formato degli importi resta quello con virgola decimale.
+
 ## warnings
 
 I warning sono fondamentali.

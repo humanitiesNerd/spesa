@@ -240,6 +240,11 @@ cropped or missing header, an unidentified store, a three-decimal unit price,
 an OCR error, a separated quantity line, or a generic product description.
 Incomplete input is not automatically invalid input.
 
+The item area accepts both price-column headers and the exact header
+`DESCRIZIONE IVA EURO`, allowing case and whitespace variations. The final
+`TOTALE COMPLESSIVO` label is recognized regardless of letter case. These
+variations do not change the comma-decimal monetary format.
+
 ### Parsed receipt contract
 
 Parsed receipts are stored in:

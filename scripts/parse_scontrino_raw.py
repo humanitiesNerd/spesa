@@ -511,7 +511,10 @@ def parse_known_item_area_line(line_index: int, line: str) -> ParsedLine | None:
 
 def is_items_header(line: str) -> bool:
     upper_line = line.upper()
-    return "IVA" in upper_line and "PREZZO" in upper_line
+    if "IVA" in upper_line and "PREZZO" in upper_line:
+        return True
+
+    return re.fullmatch(r"DESCRIZIONE\s+IVA\s+EURO", upper_line.strip()) is not None
 
 
 def is_probable_receipt_body_line(line: str) -> bool:

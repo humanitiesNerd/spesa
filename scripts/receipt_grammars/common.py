@@ -5,7 +5,10 @@ UNIT_PRICE_RE = r"\d+,\d{2,3}"
 VAT_RE = r"\d+(?:,\d)?%"
 DISCOUNT_AMOUNT_RE = rf"-{PRICE_RE}"
 
-TOTAL_RE = re.compile(rf"^TOTALE COMPLESSIVO\s+(?P<total>{PRICE_RE})$")
+TOTAL_RE = re.compile(
+    rf"^TOTALE COMPLESSIVO\s+(?P<total>{PRICE_RE})$",
+    re.IGNORECASE,
+)
 IVA_TOTAL_RE = re.compile(rf"^di cui IVA\s+(?P<iva>{PRICE_RE})$")
 PAYMENT_RE = re.compile(rf"^Pagamento\s+(?P<method>.+?)\s+(?P<amount>{PRICE_RE})$")
 DOCUMENT_RE = re.compile(r"^DOCUMENTO N\.\s*(?P<number>.+)$", re.IGNORECASE)
