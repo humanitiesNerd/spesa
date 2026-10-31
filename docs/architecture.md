@@ -100,9 +100,11 @@ Original photographs live locally in:
 scontrini_originali/
 ```
 
-Supported input extensions include HEIC, HEIF, JPEG, and PNG. HEIC/HEIF images
-are converted to a temporary JPEG representation for the OCR request; the
-original image remains the source artifact.
+Supported input extensions include HEIC, HEIF, JPEG, and PNG. Each input is
+prepared as a temporary JPEG for the OCR request. The conversion applies the
+EXIF orientation to the image pixels before encoding, so a photograph displayed
+upright by an image viewer also reaches the OCR in that orientation. The
+original file is left unchanged, including its metadata.
 
 An image is not necessarily a receipt. A logical receipt may be represented by
 several overlapping photographs. That relationship is handled explicitly at a

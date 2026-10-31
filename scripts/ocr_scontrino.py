@@ -2,7 +2,7 @@ from openai import OpenAI
 from dotenv import load_dotenv
 from pathlib import Path
 from pillow_heif import register_heif_opener
-from PIL import Image
+from PIL import Image, ImageOps
 import base64
 import json
 import sys
@@ -68,7 +68,8 @@ register_heif_opener()
 
 
 def image_to_base64_jpeg(image_path: Path) -> str:
-    img = Image.open(image_path)
+    with Image.open(image_path) as source_image:
+        img = ImageOps.exif_transpose(source_image)
 
     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
         jpeg_path = Path(tmp.name)
