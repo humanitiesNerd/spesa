@@ -29,16 +29,20 @@ Use the following precedence when sources disagree:
 
 1. the user's current request;
 2. executable code and tests;
-3. `README.md` for the current public description and supported workflow;
-4. `README2.md` for the in-progress DataBeers-shaped README rewrite;
-5. `docs/architecture.md` for durable architecture, data contracts, and design
-   rationale.
+3. `docs/architecture.md` for implemented data contracts and design rationale;
+4. `README.md` for the active, unfinished narrative rewrite and usage examples;
+5. `CODEX.md` and `docs/Riga di comando.md` for operational guidance.
 
-`README2.md` is a draft. Preserve its structure and unfinished sections unless
-the task explicitly concerns that rewrite. Read `docs/architecture.md` before
-changing a pipeline boundary, persisted schema, correction precedence, or
-privacy assumption. When documentation and implementation disagree, verify the
-behavior in code and tests and update the documentation in the same change.
+`README_PREVIOUS.md` preserves the earlier README as historical reference.
+The active rewrite is now `README.md`; `README2.md` is no longer its name.
+Preserve the rewrite's structure and unfinished sections unless the task
+explicitly concerns them. `docs/modello_dati.md` provides a shorter overview
+of the implemented formats and points to the architecture reference.
+
+Read `docs/architecture.md` before changing a pipeline boundary, persisted
+schema, correction precedence, or privacy assumption. When documentation and
+implementation disagree, verify the behavior in code and tests and update the
+documentation in the same change.
 
 ## Development environment
 
@@ -79,8 +83,11 @@ parsed_receipts/            deterministic parsed receipts
 exports/                    generated tabular data, reports, and charts
 docs/architecture.md        architecture and data-contract reference
 docs/images/                public documentation assets
-README.md                   current public README
-README2.md                  active README rewrite based on the DataBeers story
+README.md                   active, unfinished narrative README rewrite
+README_PREVIOUS.md          earlier README, retained as historical reference
+CODEX.md                    operational project guidance
+docs/modello_dati.md        concise data-model overview
+docs/Riga di comando.md     command-line workflow
 ```
 
 Several local/generated directories can exist in a working copy even though
@@ -270,8 +277,10 @@ manual corrections.
 - Update documentation when behavior, commands, schemas, or boundaries change.
 - Keep `docs/architecture.md` durable: document implemented contracts and
   design constraints, not temporary priorities or session-specific tasks.
-- Keep `README.md` concise and accurate for a public reader.
-- Treat `README2.md` as an unfinished narrative rewrite, not disposable output.
+- Keep `README.md` accurate while preserving its unfinished narrative rewrite.
+- Keep `README_PREVIOUS.md` clearly labeled as historical reference.
+- Format Markdown tables with spaces so every `|` aligns in a monospaced
+  editor, including the header and separator rows; verify before delivery.
 - Preserve the DataBeers thesis: plausible output is not the same as verifiable
   output, and visible warnings are preferable to silently fabricated certainty.
 - Use real/anonymized images only when they are already approved public assets.

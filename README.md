@@ -2,6 +2,10 @@
 
 [![Tests](https://github.com/humanitiesNerd/spesa/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/humanitiesNerd/spesa/actions/workflows/tests.yml)
 
+> This README is an unfinished narrative rewrite. The earlier version is
+> kept in [README_PREVIOUS.md](README_PREVIOUS.md). Implemented data contracts
+> and design decisions are documented in [docs/architecture.md](docs/architecture.md).
+
 ## What's the point
 
 The images here are screenshot from my bank app, Revolut
@@ -213,14 +217,14 @@ incomplete row to this file. Open the CSV and complete the fields you know.
 
 The most important columns are:
 
-| Column | Meaning |
-| --- | --- |
-| `pattern` | The exact description found on the receipt. Leave it unchanged. |
-| `description_norm` | A stable, readable name for the product. |
-| `category` | A broader product category, such as dairy, vegetables or meat. |
-| `function` | The role the product has for you, such as breakfast or ready-to-eat protein. |
-| `reference_quantity` | The amount represented by the product, when known. |
-| `reference_unit` | The unit used by that quantity, for example `g`, `kg`, `ml` or `l`. |
+| Column               | Meaning                                                                      |
+| -------------------- | ---------------------------------------------------------------------------- |
+| `pattern`            | The exact description found on the receipt. Leave it unchanged.              |
+| `description_norm`   | A stable, readable name for the product.                                     |
+| `category`           | A broader product category, such as dairy, vegetables or meat.               |
+| `function`           | The role the product has for you, such as breakfast or ready-to-eat protein. |
+| `reference_quantity` | The amount represented by the product, when known.                           |
+| `reference_unit`     | The unit used by that quantity, for example `g`, `kg`, `ml` or `l`.          |
 
 Matching is exact and deliberate: Spesa will not classify a different product
 merely because its receipt description looks similar.

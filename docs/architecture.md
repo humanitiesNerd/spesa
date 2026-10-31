@@ -294,20 +294,20 @@ classDiagram
 
 At the receipt level, the important fields are:
 
-| Field | Meaning |
-| --- | --- |
-| `receipt_id` | Stable identifier for the logical receipt. |
-| `source_images` | Images from which the receipt was transcribed. |
-| `store` | Brand, business name, address, and VAT number when available. |
-| `datetime` | Separate ISO date and time values. |
-| `document` | Printed document identifier when recognized. |
-| `payment` | Payment method and amount when recognized. |
-| `items` | Parsed purchase or service lines. |
-| `discounts` | Item-level and receipt-level discounts. |
-| `totals` | Printed total and reconstructed aggregates. |
-| `validation.match_total` | Whether the reconstructed and printed totals agree. |
-| `warnings` | Receipt-level uncertainty and validation failures. |
-| `unparsed_lines` | Item-area lines that were not safely interpreted. |
+| Field                    | Meaning                                                       |
+| ------------------------ | ------------------------------------------------------------- |
+| `receipt_id`             | Stable identifier for the logical receipt.                    |
+| `source_images`          | Images from which the receipt was transcribed.                |
+| `store`                  | Brand, business name, address, and VAT number when available. |
+| `datetime`               | Separate ISO date and time values.                            |
+| `document`               | Printed document identifier when recognized.                  |
+| `payment`                | Payment method and amount when recognized.                    |
+| `items`                  | Parsed purchase or service lines.                             |
+| `discounts`              | Item-level and receipt-level discounts.                       |
+| `totals`                 | Printed total and reconstructed aggregates.                   |
+| `validation.match_total` | Whether the reconstructed and printed totals agree.           |
+| `warnings`               | Receipt-level uncertainty and validation failures.            |
+| `unparsed_lines`         | Item-area lines that were not safely interpreted.             |
 
 Every item retains a canonical `line_index` and the `raw_lines` used to build
 it. Optional fields such as `vat_code` appear only when the layout supplies the
@@ -572,13 +572,27 @@ data/manual_items_template.csv
                             schema example for manual reconstructions
 docs/architecture.md        architectural and data-contract reference
 docs/images/                approved public documentation assets
-README.md                   public introduction and quick start
-README2.md                  in-progress narrative README rewrite
+README.md                   active, unfinished narrative README rewrite
+README_PREVIOUS.md          earlier README, retained as historical reference
+docs/modello_dati.md        concise data-model overview
+docs/Riga di comando.md     command-line workflow
+CODEX.md                    operational project guidance
 AGENTS.md                   operational instructions for coding agents
 ```
 
 Private and generated directories may exist in a working copy despite being
 absent from this public structure.
+
+## Reading the documentation
+
+`README.md` is the active narrative rewrite. Its examples describe the current
+workflow, while its prose and structure remain unfinished. The earlier README
+is retained in `README_PREVIOUS.md`; its roadmap is historical and may list
+features that have since been implemented.
+
+Use this architecture document with the executable code and tests when checking
+data contracts. `docs/modello_dati.md` is a shorter overview, and
+`docs/Riga di comando.md` collects the command sequence.
 
 ## Deliberate limitations
 

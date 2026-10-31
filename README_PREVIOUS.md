@@ -1,5 +1,10 @@
 # Spesa
 
+> Previous README, retained as historical reference. The active rewrite is
+> [README.md](README.md); current technical contracts are in
+> [docs/architecture.md](docs/architecture.md). Roadmap entries below reflect
+> the earlier state of the project; reports and charts are now implemented.
+
 [![Tests](https://github.com/humanitiesNerd/spesa/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/humanitiesNerd/spesa/actions/workflows/tests.yml)
 
 Spesa is a Python pipeline that turns grocery receipt photos into line-item data for personal budget analysis.
@@ -213,4 +218,4 @@ tests/                     pytest test suite
 
 ## License
 
-Spesa is licensed under the [Apache License 2.0](LICENSE.md).
+Spesa is licensed under the [Apache License 2.0](LICENSE).

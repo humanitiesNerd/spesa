@@ -12,25 +12,31 @@ Il progetto non vuole delegare tutta la semantica a un modello linguistico. L'ar
 
 1. acquisizione delle immagini;
 2. trascrizione OCR fedele;
-3. parsing deterministico;
-4. arricchimento semantico;
-5. validazione;
-6. esportazione;
+3. eventuale ricomposizione di più fotografie;
+4. parsing deterministico e validazione;
+5. esportazione degli articoli;
+6. mapping, correzioni e arricchimento semantico;
 7. analisi.
 
 L'obiettivo è mantenere ogni trasformazione esplicita, ispezionabile, riproducibile e correggibile.
+
+Le istruzioni operative per gli agenti sono in `AGENTS.md`; i contratti
+implementati sono descritti in `docs/architecture.md`. `README.md` è la
+riscrittura narrativa in corso, mentre `README_PREVIOUS.md` conserva il
+README precedente. La licenza corrente è Apache-2.0, nel file `LICENSE`.
 
 ---
 
 ## Ambiente di sviluppo
 
-Ambiente principale:
+Requisiti e convenzioni:
 
-- Ubuntu 24.04 in WSL2;
-- shell `zsh`;
-- Python gestito con `uv`;
+- Python 3.12 o successivo, gestito con `uv`;
 - repository versionato con Jujutsu (`jj`) e interoperabile con Git;
-- directory abituale del progetto: `~/spesa/spesa`.
+- comandi eseguiti dalla radice del repository.
+
+Il progetto è stato usato sia in Ubuntu/WSL2 sia su Linux locale. Il percorso
+della copia di lavoro dipende dalla macchina e non è fissato a `~/spesa/spesa`.
 
 Installazione:
 
@@ -93,8 +99,8 @@ La responsabilità dell'LLM è limitata alla trascrizione. Non deve ricostruire 
 Directory coinvolte:
 
 ```text
-trascrizioni/
-trascrizioni_raw/
+trascrizioni/              OCR delle singole immagini
+trascrizioni_ricomposte/   OCR dello scontrino logico composto
 ```
 
 La rappresentazione raw deve preservare:
@@ -331,6 +337,7 @@ Input principale:
 exports/items.csv
 data/product_mapping.csv
 data/item_quantity_overrides.csv
+data/manual_items.csv             (opzionale)
 ```
 
 Output principale:
@@ -343,10 +350,16 @@ Responsabilità:
 
 - applicare il mapping esatto;
 - applicare gli override per singola riga;
-- calcolare quantità e prezzi normalizzati;
+- associare quantità e unità di riferimento usate dal confronto prezzi;
 - aggiungere prodotti sconosciuti al mapping;
 - preservare identificativi e tracciabilità;
-- segnalare dati incompleti.
+- segnalare dati incompleti;
+- integrare le righe manuali con `status=ok` e le eventuali sostituzioni di ricevute;
+- verificare chiavi e totali delle ricostruzioni manuali.
+
+Le righe manuali distinguono `payment_date` da `competence_date` e conservano
+la provenienza (`source_type`, `supporting_document`). La chiave delle righe è
+`receipt_id` più `line_index`.
 
 Il file `items_enriched.csv` è la fonte diretta per le analisi successive. Non rifare inutilmente il merge con `product_mapping.csv` negli script di analisi.
 
@@ -391,57 +404,69 @@ Non “aggiustare” anomalie cancellandole. Prima verificare:
 
 ---
 
-## Analisi temporale: priorità corrente
-
-La priorità attuale è aggiungere analisi per intervallo temporale.
+## Analisi temporale e reporting implementati
 
 ### Filtraggio dell'arricchimento
 
-`enrich_items` dovrà accettare limiti inclusivi, per esempio:
+`enrich_items` accetta limiti inclusivi e la base temporale:
 
 ```bash
 uv run python -m scripts.enrich_items \
   --from-date 2026-06-15 \
-  --to-date 2026-06-20
+  --to-date 2026-06-20 \
+  --date-basis payment
 ```
 
-Requisiti:
+Entrambe le date sono opzionali. Senza limiti viene prodotto l'export completo;
+con un solo limite viene applicato soltanto quello. Il formato è `YYYY-MM-DD`
+e un intervallo invertito viene rifiutato.
 
-- entrambe le date sono opzionali;
-- senza date, elaborare tutti gli scontrini;
-- con una sola data, applicare solo quel limite;
-- i limiti sono inclusivi;
-- validare il formato ISO `YYYY-MM-DD`;
-- una esecuzione filtrata non deve sovrascrivere accidentalmente l'export completo;
-- il nome o percorso dell'output filtrato deve rendere visibile l'intervallo usato;
-- mantenere compatibilità con il workflow completo esistente.
+`payment` usa la data del pagamento; `competence`, predefinita, usa la competenza
+economica. Per le righe automatiche entrambe derivano normalmente dalla data
+dello scontrino; le ricostruzioni manuali possono distinguerle.
+
+Un'esecuzione filtrata salva un file separato, per esempio
+`exports/items_enriched_payment_2026-06-15_2026-06-20.csv`, senza sovrascrivere
+`exports/items_enriched.csv`.
 
 ### Livello di reporting separato
 
-Le analisi non devono essere incorporate in modo confuso dentro `enrich_items`.
+`scripts/analyze_spending.py` legge il CSV arricchito e produce report e grafici:
 
-Creare uno script o modulo separato per produrre:
+```bash
+uv run python -m scripts.analyze_spending \
+  --from-date 2026-06-15 \
+  --to-date 2026-07-14 \
+  --date-basis payment \
+  --function proteine_pronte
+```
 
-- andamento giornaliero della spesa;
-- totale e media giornaliera;
-- spesa per funzione;
-- spesa per categoria;
-- composizione di una funzione specifica;
-- grafici salvati su file.
+Gli output, sotto `exports/analyses/<base>_<periodo>/`, comprendono:
 
-Caso d'uso prioritario:
+- andamento giornaliero in CSV e PNG;
+- spesa per categoria e funzione in CSV e grafici a barre;
+- spesa per tipo di fonte;
+- totale, media giornaliera e proiezione a 30 giorni in `summary.txt`;
+- composizione della funzione richiesta in CSV e grafico a torta.
 
-- analizzare la spesa dal 15 giugno 2026;
-- verificare il ritmo medio giornaliero;
-- evitare che una finestra parziale venga confusa con l'intero archivio.
+Per analizzare un CSV arricchito filtrato si può indicarlo con `--input`.
+I report derivano dai dati e non ripetono il mapping dei prodotti.
 
-Grafici richiesti:
+### Copertura e limiti correnti
 
-1. andamento giornaliero;
-2. spesa per funzione o categoria;
-3. grafico a torta di una funzione, per esempio `proteine_pronte`, suddivisa per `description_norm`.
+La suite copre parser, gruppi, orchestrazione ed export. Non ci sono ancora test
+dedicati ad arricchimento, filtri temporali, override, ricostruzioni manuali,
+reporting e confronto prezzi: le funzionalità implementate in queste aree
+richiedono verifiche mirate quando vengono modificate.
 
-I grafici devono derivare dai dati esportati, non da valori duplicati o inseriti manualmente nel codice.
+L'export per articolo non rappresenta gli scontrini senza articoli. Inoltre,
+`parser_warning` riporta gli avvisi degli articoli, non quelli dello scontrino
+né `validation.match_total`. Per verificare la completezza del dataset bisogna
+quindi esaminare anche i JSON in `parsed_receipts/`.
+
+La pipeline di cartella salta gli output già presenti anche se incompleti o
+non riconciliati. Una nuova esecuzione non costituisce da sola un riesame dei
+casi problematici.
 
 ---
 
@@ -454,7 +479,8 @@ Considerare privati almeno:
 .envrc
 scontrini_originali/
 trascrizioni/
-trascrizioni_raw/
+trascrizioni_ricomposte/
+receipt_groups/
 parsed_receipts/
 exports/
 logs/
@@ -569,6 +595,7 @@ Nothing changed.
 
 significa che il bookmark locale non è stato spostato verso i nuovi commit oppure che tutto è già pubblicato.
 
+Eseguire pubblicazioni e spostamenti dei bookmark soltanto su richiesta.
 Non eseguire operazioni distruttive sulla storia senza una richiesta esplicita.
 
 ---
@@ -594,7 +621,7 @@ Una modifica è completa quando:
 All'inizio di una sessione:
 
 ```bash
-cd ~/spesa/spesa
+# Dalla radice della copia di lavoro
 jj status
 jj log -n 5
 uv run pytest -v
@@ -603,8 +630,10 @@ uv run pytest -v
 Poi leggere almeno:
 
 ```text
+AGENTS.md
 README.md
 CODEX.md
+docs/architecture.md
 pyproject.toml
 scripts/enrich_items.py
 scripts/find_price_comparisons.py
@@ -628,26 +657,18 @@ Prima di scrivere codice, riassumere:
 
 ---
 
-## Attività corrente suggerita
+## Come scegliere il prossimo intervento
 
-Implementare il supporto agli intervalli temporali senza confondere arricchimento e reporting.
+Verificare prima lo stato del codice e la richiesta corrente. Filtri temporali,
+reporting e gruppi multi-foto sono già implementati; le vecchie istruzioni che
+li proponevano come lavoro futuro sono superate.
 
-Ordine consigliato:
+Per una revisione dei dati, partire da un inventario di immagini, trascrizioni,
+parsed e righe esportate. Distinguere gli scontrini senza articoli da quelli
+con un totale non riconciliato e dai frammenti appartenenti a un gruppo.
+Conservare gli output esistenti durante l'indagine e non ripetere l'OCR quando
+è già disponibile una trascrizione utile.
 
-1. aggiungere parsing e validazione di `--from-date` e `--to-date`;
-2. filtrare le righe per `receipt_date`;
-3. impedire la sovrascrittura dell'export completo;
-4. aggiungere test per:
-   - nessun filtro;
-   - solo data iniziale;
-   - solo data finale;
-   - entrambe le date;
-   - estremi inclusivi;
-   - intervallo invalido;
-   - formato data invalido;
-   - output filtrato separato;
-5. creare successivamente uno script di report che legga l'export arricchito;
-6. aggiungere report tabellari prima dei grafici;
-7. aggiungere i grafici solo dopo avere verificato i totali.
-
-Non modificare contemporaneamente la semantica del mapping prodotti.
+I dati reali e gli inventari che ne derivano restano locali. La semantica del
+mapping non va modificata insieme a un intervento su altri livelli senza una
+necessità esplicita.

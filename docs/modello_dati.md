@@ -1,5 +1,8 @@
 # Modello dati del progetto "spesa"
 
+Questa pagina riassume i formati implementati. Per i contratti completi e le
+responsabilità dei moduli leggere [architecture.md](architecture.md).
+
 ## Obiettivo
 
 Il progetto trasforma fotografie di scontrini in dati strutturati
@@ -13,7 +16,8 @@ flowchart TD
 
     B --> C[RawReceiptJson<br/>trascrizioni/*.json]
 
-    C --> D[parse_scontrino_raw.py]
+    C --> M[Eventuale ricomposizione da manifest]
+    M --> D[parse_scontrino_raw.py]
 
     D --> E[ParsedReceiptJson<br/>parsed_receipts/*.parsed.json]
 
@@ -21,7 +25,9 @@ flowchart TD
 
     F --> G[ItemsCsv<br/>exports/items.csv]
 
-    G --> H[pandas / Jupyter<br/>analisi e grafici]
+    G --> I[enrich_items.py<br/>mapping e correzioni]
+    I --> J[ItemsEnrichedCsv<br/>exports/items_enriched.csv]
+    J --> H[analyze_spending.py<br/>report e grafici]
 ```
 
 ---
@@ -146,6 +152,7 @@ classDiagram
         description_norm: str | null
         category: str | null
         quantity: float
+        unit: str
         unit_price: float | null
         gross_amount: float
         discount_amount: float
@@ -160,6 +167,8 @@ classDiagram
         description_raw: str
         vat_rate: int
         amount: float
+        applied_to_line_index: int | null
+        scope: str | null
         raw_lines: list[str]
     }
 
@@ -212,8 +221,15 @@ Esempio:
 ]
 ```
 
-In futuro più immagini verranno aggregate in un singolo
-scontrino usando euristiche temporali.
+I manifest in `receipt_groups/*.json` dichiarano quali fotografie compongono
+uno stesso scontrino e il loro ordine. Il raggruppamento non viene dedotto
+dalla vicinanza temporale dei file.
+
+Ogni gruppo produce una trascrizione in `trascrizioni_ricomposte/` e un solo
+JSON canonico in `parsed_receipts/`, identificato da `receipt_id`. Per canonico
+si intende l'output dello scontrino completo, al quale fanno riferimento i
+frammenti. Gli eventuali parsed storici degli altri frammenti sono esclusi
+dall'export per evitare doppioni.
 
 ---
 
@@ -221,31 +237,39 @@ scontrino usando euristiche temporali.
 
 Rappresentano articoli acquistati.
 
-Gli importi attuali sono:
+Gli importi di ciascun articolo sono:
 
 ```text
-gross_amount
+gross_amount       importo prima dello sconto
+discount_amount    sconto allocato all'articolo, con segno negativo
+net_amount         gross_amount + discount_amount
 ```
 
-ovvero importi lordi non ancora corretti dagli sconti.
-
-Gli sconti sono ancora separati.
+`line_index` conserva il riferimento alle righe della trascrizione. La coppia
+`receipt_id` e `line_index` identifica una riga anche nei CSV e negli override.
 
 ---
 
 ## discounts
 
-Attualmente gli sconti NON sono allocati agli articoli.
+Gli sconti compatibili vengono allocati all'ultimo articolo secondo le regole
+del parser, inclusa la compatibilità IVA. Il collegamento è registrato in
+`applied_to_line_index`; l'importo modifica `discount_amount` e `net_amount`.
 
-Quindi:
+Gli sconti complessivi restano riferiti allo scontrino (`scope=receipt`). Gli
+sconti che il parser non può associare con sicurezza restano espliciti e
+producono un avviso.
+
+La validazione confronta:
 
 ```text
-net_amount == gross_amount
+sum(gross_amount) + sum(discount.amount) == totals.total_amount
 ```
 
-per quasi tutti gli item.
-
-La validazione totale però considera già gli sconti.
+secondo la tolleranza implementata dal parser. `validation.match_total=false`
+può indicare un totale mancante o una mancata riconciliazione; gli avvisi
+specificano il caso. Un totale verificato non dimostra che ogni descrizione
+OCR sia corretta.
 
 ---
 
@@ -322,35 +346,47 @@ parser_warning
 
 ---
 
-# 5. Analisi dati
+# 5. CSV arricchito e correzioni
 
-Strumenti previsti:
+`scripts/enrich_items.py` legge `exports/items.csv` e applica:
 
-- pandas
-- Jupyter
-- matplotlib / plotly
+- `data/product_mapping.csv`, con corrispondenza esatta su `description_raw`;
+- `data/item_quantity_overrides.csv`, per correzioni specifiche approvate;
+- `data/manual_items.csv`, per righe manuali approvate e sostituzioni.
 
-Esempi di analisi future:
+L'output completo è `exports/items_enriched.csv`. Conserva gli identificativi e
+aggiunge classificazione, quantità/unità di riferimento e provenienza.
+Gli override specifici hanno precedenza sulle quantità del mapping generale.
 
-- spesa totale per categoria
-- spesa totale per supermercato
-- classifica prodotti più acquistati
-- andamento temporale
-- grafici a torta
-- prezzi medi per prodotto
-- variazioni di prezzo nel tempo
+Le righe manuali distinguono `payment_date` e `competence_date`, documentano la
+fonte e possono sostituire uno scontrino automatico tramite
+`replaces_receipt_id`. Le righe approvate richiedono `status=ok`; il codice
+controlla le chiavi duplicate e l'eventuale `expected_transaction_total`.
 
-Esempio:
+L'arricchimento accetta limiti inclusivi `--from-date` e `--to-date` e
+`--date-basis payment|competence`. Un output filtrato ha un nome distinto dal
+CSV completo. Senza opzioni la base predefinita è `competence`.
 
-```python
-df.groupby("category")["net_amount"].sum()
-```
+---
 
-oppure:
+# 6. Analisi dati
 
-```python
-df.groupby("description_raw")["net_amount"].sum()
-```
+`scripts/analyze_spending.py` legge il CSV arricchito e genera report CSV,
+grafici PNG e un riepilogo testuale in `exports/analyses/<periodo>/`.
+Sono implementati andamento giornaliero, aggregazioni per categoria e funzione,
+totale, media giornaliera e composizione di una funzione. I filtri temporali
+sono inclusivi e distinguono pagamento e competenza.
+
+`scripts/find_price_comparisons.py` usa le quantità di riferimento del CSV
+arricchito per confrontare prezzi tra negozi.
+
+## Limiti della rappresentazione per articolo
+
+Uno scontrino senza articoli non genera righe in `exports/items.csv`.
+La colonna `parser_warning` contiene gli avvisi degli articoli, ma non gli
+avvisi generali dello scontrino né il suo `validation.match_total`.
+Questi stati devono essere controllati nei JSON prima di assumere che un
+report descriva tutti gli acquisti.
 
 ---
 
