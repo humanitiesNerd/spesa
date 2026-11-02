@@ -12,6 +12,10 @@ from scripts.processa_scontrino import (
     trascrivi_scontrino,
 )
 from scripts.parse_scontrino_raw import PARSED_DIR
+from scripts.enrich_items import load_manual_items
+from scripts.receipt_quality import (
+    build_inventory, frame_records, quality_summary, write_inventory_csv,
+)
 from scripts.receipt_groups import (
     DEFAULT_GROUPS_DIR,
     ReceiptGroup,
@@ -271,6 +275,14 @@ def processa_cartella(
             })
             print(f"FAIL  gruppo {group.receipt_id}: {exc}")
 
+    results["qualita"] = build_inventory(
+        parsed_dir=active_parsed_dir, groups_dir=active_groups_dir,
+        transcriptions_dir=active_transcriptions_dir,
+        originals_dir=input_dir, recomposed_dir=active_recomposed_dir,
+        manual_rows=frame_records(load_manual_items(
+            active_parsed_dir.parent / "data" / "manual_items.csv"
+        )),
+    )
     return results
 
 
@@ -293,6 +305,12 @@ def print_summary(results: dict) -> None:
         print("Attenzione: scontrini processati ma con totale non validato:")
         for item in failed_total:
             print(f"- {item['input']}")
+    if "qualita" in results:
+        print()
+        print("\n".join(quality_summary(results["qualita"], complete=True)))
+        for receipt in results["qualita"]:
+            if receipt["status"] == "da_rivedere":
+                print(f"- {receipt['receipt_id']}: " + "; ".join(receipt["issues"]))
 
 
 def main() -> None:
@@ -309,6 +327,9 @@ def main() -> None:
         sys.exit(1)
 
     print_summary(results)
+    quality_path = PARSED_DIR.parent / "exports" / "receipt_status.csv"
+    write_inventory_csv(quality_path, results["qualita"])
+    print(f"Inventario completo salvato: {quality_path}")
 
 
 if __name__ == "__main__":

@@ -1,125 +1,158 @@
 pattern,description_norm,category,function,reference_quantity,reference_unit,normalized_automatically
-MANGO S&I GR.380 EST,mango,frutta,colazione_e_altro,380.0,g,no
+*BEV.SZ SOIA 1 PIACER,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
+*C- BANANE CHIQUIITA,banane,frutta,colazione_base,,g,no
+*C- BANANE CHIQUITA,banane,frutta,colazione_base,,g,no
+*C- BANANE CHIQUITTA,banane,frutta,colazione_base,1157.0,g,todo
+*C- BANANE DOLE CT.SF.,banane,frutta,colazione_base,633.0,g,no
+*C- MELONE RETATO PL.SF.,melone_giallo,frutta,frutta,1950.0,g,no
+*C- ZUCCHINE SCURE PAD.,zucchine,ortaggi,vegetali_da_cucinare,1118.0,g,todo
+*CIP.DORATA RETE GR.7,cipolle,ortaggi,vegetali_da_cucinare,700.0,g,no
+*MELONE RETATO,melone_giallo,frutta,colazione_e_altro,2380.0,g,no
+*POM.GRAPP.CILIEGIA,pomodoro_insalata,pomodori_insalata,contorno_fresco,,,todo
+*RICOT.LIGHT 100X2 CP,Ricotta vaccina,caseari,proteine_pronte,1.0,,todo
+*SUCCO ACE S/ZUCCHERI,succo_di_frutta_zero,bibite_zero,contenimento,,ml,no
 ACCADI'MOZZ.S/L LIGHT GR.100,mozzarella_light,caseari,proteine_pronte,100.0,g,no
-CONAD MISTO FR.BOSCO,frutta,frutti_di_bosco,colazione_e_altro,1000.0,g,no
-YOG.GR.0% BIA.1 PIAC,iogurt_greco,caseari,proteine_pronte,1000.0,g,no
+ANCHETTE DI POLLO GI,pollo,carne_bianca,proteine_da_cuocere,390.0,g,no
+ARANCIATA ZERO CONAD,fanta_zero,bibite_zero,contenimento,1500.0,ml,no
+ARANCIATA ZERO ZUCCH,fanta_zero,bibite_zero,contenimento,1.0,,todo
+BASILICO CONAD VASSO,basilico,odori,base_cucina,1.0,,todo
+BEV S/Z MELA/LIM/ZEN,succo_di_frutta_zero,bibite_zero,contenimento,1000.0,ml,no
+BEV.CONAD MELOG/SAMB,succo_di_frutta_zero,bibite_zero,contenimento,1000.0,ml,no
+BEV.CONAD SOIA 1L,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
 BEV.SZ MAND.1 PIACER,latte_mandorla,latte_sostenibile,colazione_base,1000.0,ml,no
 BEV.SZ SOIA 1 PIACER,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
-TREVALI VIVI LEGGERO A.D.LT.1,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
-BEV.CONAD SOIA 1L,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
-VIVIBENE SOIA S_Z BIO LT.1,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
-VIVIBENE SOIA S.Z BIO LT.1,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
-BEV.CONAD MELOG/SAMB,succo_di_frutta_zero,bibite_zero,contenimento,1000.0,ml,no
-CETRIOLI,pagnottelle_rotonde,pagnottelle,contorno_fresco,1165.0,g,no
-MELANZANE SCURE SF ,melanzane,ortaggi,vegetali_da_cucinare,1185.0,g,no
-SLK PROSC.CRUDO A FETTE GR120,Prosciutto Crudo,prosciutto_crudo,proteine_pronte,120.0,g,no
-GRAN MIX BS.GR.125 P,insalata_in_busta,insalata_fresca,contorno_fresco,125.0,g,no
-MIRTILLI CONFEZIONE PZGR125,mirtilli,frutta,colazione_e_altro,125.0,g,no
-TR.PROSC.CRUDO STAG.,Prosciutto Crudo Trancio,prosciutto_crudo,proteine_pronte,1387.0,g,no
-COCA COLA ZERO CAFFE,coca_zero_no_caf,bibite_zero,contenimento,1500.0,ml,no
-ARANCIATA ZERO CONAD,fanta_zero,bibite_zero,contenimento,1500.0,ml,no
-THE ZERO CONAD PESCA,te_zero,bibite_zero,contenimento,1500.0,ml,no
-FIOC.LATTE 200 PIACE,fiocchi di latte,caseari,proteine_pronte,200.0,g,no
-GALBANINO LEGG.230,galbanino,caseari,proteine_pronte,230.0,g,no
-*MELONE RETATO,melone_giallo,frutta,colazione_e_altro,2380.0,g,no
-CACAO AMARO CONAD G.,cacao,cacao,colazione_base,250.0,g,no
-LATTUGA ROMANA G.300,insalata_sana,insalata_fresca,contorno_fresco,300.0,g,no
-SALSA CLASSICA MUTTI,passata_pomodoro,passata_pomodoro,base_cucina,300.0,g,no
-MOZZ.LIGHT 125X3 PIA,mozzarella_light,caseari,proteine_pronte,375.0,g,no
-ANCHETTE DI POLLO GI,pollo,carne_bianca,proteine_da_cuocere,390.0,g,no
-LENTICCHIE ROSSE PIC,lenticchie,legumi_secchi,proteine_da_cuocere,400.0,g,no
-SLX YOG.GRECO BIANCO O_ GR450,iogurt_greco,caseari,proteine_pronte,450.0,g,no
-POLLO GIALLO SOVRACOSCE,pollo,carne_bianca,proteine_da_cuocere,470.0,g,no
-FUSI DI POLLO GIALL,pollo,carne_bianca,proteine_da_cuocere,470.0,g,no
-POLARE GAMBERETTI SG,gamberetti,ittici,proteine_da_cuocere,500.0,g,no
-SLX BIO BANANE FAIRTRADE GR700,banane,frutta,colazione_base,700.0,g,no
-*CIP.DORATA RETE GR.7,cipolle,ortaggi,vegetali_da_cucinare,700.0,g,no
-PEPERONI GIALLI,peperoni,ortaggi,vegetali_da_cucinare,740.0,g,no
-CONAD PISELLI 750GR,piselli,legumi_freschi,proteine_da_cuocere,750.0,g,no
-*C- BANANE CHIQUITA,banane,frutta,colazione_base,,g,no
-*C- BANANE CHIQUIITA,banane,frutta,colazione_base,,g,no
-SHOPPERS,buste,buste,logistica,,,no
-SACCH.BIOD.CONAD S/M,buste,buste,logistica,,,no
-SHOPPER OMNICANALE B,buste,buste,logistica,,,no
-SACCH.BIOD.CONAD C/M,buste,buste,logistica,,,no
+BEVANDA BIOLOG. SOIA,latte_soia,latte_sostenibile,colazione_base,1.0,l,todo
+BEVANDA BIOLOG.SOIA,latte_soia,latte_sostenibile,colazione_base,1.0,l,todo
+BIBITA GASSATA,bibita_gassata_zero,bibite_zero,contenimento,,,no
 BUSTA ECOLOGICA,buste,buste,logistica,,,no
-SHOPPERS BIOCOMPOSTABILI GRAND,buste,buste,logistica,,,no
-CACIORICOTTA MISTO C,cacioricotta,caseari,proteine_pronte,,g,no
-COCACOLA PCQ,coca_zero,bibite_zero,contenimento,,,no
-CONSEGNA DOMICILIO,consegna_a_casa,servizi,logistica,,,no
-DIAFRAMMA BOVINO,diaframma,carne_rossa,proteine_da_cuocere,,g,no
-FRAGOLE,fragole,frutta,colazione_e_altro,,g,no
-HAMBURGER DI BOVINO,hamburger,carne_rossa,proteine_da_cuocere,,g,no
-VALERIANA CPQ BS GR.,insalata_in_busta,insalata_fresca,contorno_fresco,,,no
-CUORE DI LATTUGA BS.,insalata_in_busta,insalata_fresca,contorno_fresco,,,no
-INSALATA CPQ,insalata_in_busta,insalata_fresca,contorno_fresco,,,no
-KIWI HAYWARD CPQ N 1,kiwi,frutta,colazione_e_altro,,g,no
-MANGO BOLLINATO,mango,frutta,colazione_e_altro,,,no
-C- MELANZANE SCURE SF,melanzane,ortaggi,vegetali_da_cucinare,,g,no
-MELANZANE SCURE SF,melanzane,ortaggi,vegetali_da_cucinare,1185.0,g,no
-CETRIOLO CAROSELLO N,pagnottelle,insalata_fresca,contorno_fresco,,g,no
+C- CETRIOLI,barattiere,ortaggi,contorno_fresco,724.0,g,todo
 C- CETRIOLO CAROSELLO N,pagnottelle,insalata_fresca,contorno_fresco,,,no
-CAROSELLO NERO O COC,pagnottelle,insalata_fresca,contorno_fresco,,,no
-RITAGLI PANCETTA,pancetta_frattagle,salumi,proteine_pronte,,g,no
-PASSATA POMODORO PUG,passata_pomodoro,passata_pomodoro,base_cucina,,g,no
-SALSA DATTERINI MUTT,passata_pomodoro,passata_pomodoro,base_cucina,,g,no
-SALSA CILIEGINI MUTT,passata_pomodoro,passata_pomodoro,base_cucina,,g,no
-MEZZE RIGATONI INTEG,pasta,pasta,base_cucina,,g,no
-LINGUINE INTEGR.BIO,pasta,pasta,base_cucina,,g,no
-VERMICELLI DIVELLA,pasta,pasta,base_cucina,,g,no
-POM.VERDE TONDO PICC,pomodoro_insalata,pomodori_insalata,contorno_fresco,,g,no
-POM.TONDO CAMONE S&D,pomodoro_insalata,pomodori_insalata,contorno_fresco,,g,no
-POM.COSTOLUTO S&I GR,pomodoro_insalata,pomodori_insalata,contorno_fresco,,g,no
-POMODORO PER INSALATA,pomodoro_insalata,pomodori_insalata,contorno_fresco,,g,no
+C- MELANZANE SCURE SF,melanzane,ortaggi,vegetali_da_cucinare,,g,no
+C- MELONE RETATO PL.SF.,melone_giallo,frutta,colazione_e_altro,1982.0,g,todo
+C- PEPERONI GIALLI,peperoni,ortaggi,vegetali_da_cucinare,494.0,g,no
 C- POMODORINI SF,pomodoro_insalata,pomodori_insalata,contorno_fresco,,g,no
+C- ZUCCHINE SCURE PAD.,zucchine,ortaggi,vegetali_da_cucinare,,g,no
+CACAO AMARO CONAD G.,cacao,cacao,colazione_base,250.0,g,no
+CACIORICOTTA MISTO C,cacioricotta,caseari,proteine_pronte,,g,no
+CACIORICOTTA MISTO K,cacioricotta,caseari,proteine_pronte,1.0,,todo
+CAROSELLO NERO O COC,pagnottelle,insalata_fresca,contorno_fresco,,,no
+CECI CONAD GR.400,ceci,legumi_secchi,proteine_da_cuocere,400.0,g,todo
+CETRIOLI,pagnottelle_rotonde,pagnottelle,contorno_fresco,1165.0,g,no
+CETRIOLO CAROSELLO N,pagnottelle,insalata_fresca,contorno_fresco,,g,no
+COCA COLA ZERO CAFFE,coca_zero_no_caf,bibite_zero,contenimento,1500.0,ml,no
+COCACOLA PCQ,coca_zero,bibite_zero,contenimento,,,no
+CONAD MISTO FR.BOSCO,frutta,frutti_di_bosco,colazione_e_altro,1000.0,g,no
+CONAD PISELLI 750GR,piselli,legumi_freschi,proteine_da_cuocere,750.0,g,no
+CONSEGNA DOMICILIO,consegna_a_casa,servizi,logistica,,,no
+CRUDO ST.100 F&C CON,Prosciutto Crudo,prosciutto_crudo,proteine_pronte,1.0,,todo
+CUORE DI LATTUGA BS.,insalata_in_busta,insalata_fresca,contorno_fresco,,,no
+DIAFRAMMA BOVINO,diaframma,carne_rossa,proteine_da_cuocere,,g,no
+DITALONI RIGATI CONA,pasta,pasta,base_cucina,500.0,g,todo
+FAG.CANNELLINI CONAD,fagioli,legumi_secchi,proteine_da_cuocere,400.0,g,todo
+FIOC.LATTE 200 PIACE,fiocchi di latte,caseari,proteine_pronte,200.0,g,no
+FRAGOLE,fragole,frutta,colazione_e_altro,,g,no
+FRUTTI BOSCO SURGEL.,frutta,frutti_di_bosco,colazione_e_altro,750.0,g,no
+FUSI DI POLLO GIALL,pollo,carne_bianca,proteine_da_cuocere,470.0,g,no
+GALBANINO LEGG.230,galbanino,caseari,proteine_pronte,230.0,g,no
+GRAN MIX BS.GR.125 P,insalata_in_busta,insalata_fresca,contorno_fresco,125.0,g,no
+GRANAR OGGI PUOI MOZ,mozzarella_light,caseari,proteine_pronte,300.0,g,todo
+HAMBURGER DI BOVINO,hamburger,carne_rossa,proteine_da_cuocere,,g,no
+INSALATA CPQ,insalata_in_busta,insalata_fresca,contorno_fresco,,,no
+KIMCHI FRESCO BIO AS,kimchi,fermentati,contorno,1.0,,todo
+KIWI HAYWARD CPQ N 1,kiwi,frutta,colazione_e_altro,,g,no
+LATTIC.SPALM.LIGHT,formaggio_spalmabile,caseari,proteine_pronte,200.0,g,no
+LATTUGA ROMANA G.300,insalata_sana,insalata_fresca,contorno_fresco,300.0,g,no
+LENTICCHIE ROSSE PIC,lenticchie,legumi_secchi,proteine_da_cuocere,400.0,g,no
+LINGUINE INTEGR.BIO,pasta,pasta,base_cucina,,g,no
+MAIONESE -65% GRAS.C,maionese,maionese_zero,contenimento,250.0,ml,todo
+MANGO BOLLINATO,mango,frutta,colazione_e_altro,,,no
+MANGO S&I GR.380 EST,mango,frutta,colazione_e_altro,380.0,g,no
+MELANZANE SCURE SF,melanzane,ortaggi,vegetali_da_cucinare,1185.0,g,no
+MELANZANE SCURE SF ,melanzane,ortaggi,vegetali_da_cucinare,1185.0,g,no
+MEZZE RIGATONI INTEG,pasta,pasta,base_cucina,,g,no
+MIRTILLI CONFEZIONE PZGR125,mirtilli,frutta,colazione_e_altro,125.0,g,no
+MOZZ.LIGHT 125X3 PIA,mozzarella_light,caseari,proteine_pronte,375.0,g,no
+MOZZARELLA LIGHT,mozzarella_light,caseari,proteine_pronte,1.0,,no
+NETTARE S/ZUCCHERI A,succo_di_frutta_zero,bibite_zero,contenimento,,ml,no
+ORAL-B FILO INTERDEN,filo_interdentale,igiene_personale,igiene_personale,,,no
+ORECCHIETTE DIVELLA,pasta,pasta,base_cucina,,,no
+OROGEL SOIA GR.330,soia_edamame,legumi_freschi_surgelati,proteine_da_cuocere,330.0,g,todo
+PANE AI CEREALI,pane,pane,base_cucina,,g,todo
+PASSATA POMODORO PUG,passata_pomodoro,passata_pomodoro,base_cucina,,g,no
+PECORINO ROMANO DOP,pecorino,caseari,proteine_pronte_lussuose,1.0,,todo
+PENNE ZITI RIG.INTEG,pasta,pasta,base_cucina,500.0,g,no
+PEPERONI GIALLI,peperoni,ortaggi,vegetali_da_cucinare,740.0,g,no
+PESCHE TABACCHIERA C,pesche_tabacchiere,frutta,frutta,1.0,,todo
+POLARE GAMBERETTI SG,gamberetti,ittici,proteine_da_cuocere,500.0,g,no
+POLLO GIALLO SOVRACOSCE,pollo,carne_bianca,proteine_da_cuocere,470.0,g,no
+POLPA DI POM.GR230X3,polpa_pomodoro,passata_pomodoro,base_cucina,690.0,g,no
+POM.COSTOLUTO S&I GR,pomodoro_insalata,pomodori_insalata,contorno_fresco,,g,no
+POM.TONDO CAMONE S&D,pomodoro_insalata,pomodori_insalata,contorno_fresco,,g,no
+POM.VERDE TONDO PICC,pomodoro_insalata,pomodori_insalata,contorno_fresco,,g,no
+POMODORO PER INSALATA,pomodoro_insalata,pomodori_insalata,contorno_fresco,,g,no
 PROSC. CRUDO,Prosciutto Crudo Scarto,prosciutto_crudo,proteine_pronte,,g,no
 "RICOTTA DI MUCCA""DEL",Ricotta vaccina,caseari,proteine_pronte,,g,no
+RITAGLI PANCETTA,pancetta_frattagle,salumi,proteine_pronte,,g,no
 RUCOLA PQC,rucola_in_busta,insalata_fresca,contorno_fresco,,,no
+SACCH.BIOD.CONAD C/M,buste,buste,logistica,,,no
+SACCH.BIOD.CONAD S/M,buste,buste,logistica,,,no
+SALSA CILIEGINI MUTT,passata_pomodoro,passata_pomodoro,base_cucina,,g,no
+SALSA CLASSICA MUTTI,passata_pomodoro,passata_pomodoro,base_cucina,300.0,g,no
+SALSA DATTERINI MUTT,passata_pomodoro,passata_pomodoro,base_cucina,,g,no
+SHOPPER BIODEGRAD.,buste,buste,logistica,1.0,,todo
+SHOPPER CONAD BIODEG,buste,buste,logistica,1.0,,todo
+SHOPPER OMNICANALE B,buste,buste,logistica,,,no
+SHOPPERS,buste,buste,logistica,,,no
+SHOPPERS BIOCOMPOSTABILI GRAND,buste,buste,logistica,,,no
+SLK PROSC.CRUDO A FETTE GR120,Prosciutto Crudo,prosciutto_crudo,proteine_pronte,120.0,g,no
+SLX BIO BANANE FAIRTRADE GR700,banane,frutta,colazione_base,700.0,g,no
+SLX YOG.GRECO BIANCO O_ GR450,iogurt_greco,caseari,proteine_pronte,450.0,g,no
+STEVA,stevia,dolcificante,colazione_e_altro,1.0,,todo
 STEVIA BARATTOLO CND,stevia,dolcificante,colazione_base,150.0,g,no
-NETTARE S/ZUCCHERI A,succo_di_frutta_zero,bibite_zero,contenimento,,ml,no
-*SUCCO ACE S/ZUCCHERI,succo_di_frutta_zero,bibite_zero,contenimento,,ml,no
-C- ZUCCHINE SCURE PAD.,zucchine,ortaggi,vegetali_da_cucinare,,g,no
-ORECCHIETTE DIVELLA,pasta,pasta,base_cucina,,,no
-ORAL-B FILO INTERDEN,filo_interdentale,igiene_personale,igiene_personale,,,no
-*BEV.SZ SOIA 1 PIACER,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
-PENNE ZITI RIG.INTEG,pasta,pasta,base_cucina,500.0,g,no
-BEV S/Z MELA/LIM/ZEN,succo_di_frutta_zero,bibite_zero,contenimento,1000.0,ml,no
 SUCCO SANTAL S/ZUCCH,succo_di_frutta_zero,bibite_zero,contenimento,1000.0,ml,no
-BIBITA GASSATA,bibita_gassata_zero,bibite_zero,contenimento,,,no
-POLPA DI POM.GR230X3,polpa_pomodoro,passata_pomodoro,base_cucina,690.0,g,no
-*C- BANANE DOLE CT.SF.,banane,frutta,colazione_e_altro,633.0,g,no
-C- PEPERONI GIALLI,peperoni,ortaggi,vegetali_da_cucinare,494.0,g,no
-*C- MELONE RETATO PL.SF.,melone_giallo,frutta,colazione_e_altro,1950.0,g,no
-MOZZARELLA LIGHT,mozzarella_light,caseari,proteine_pronte,1.0,,no
-YOMO DELTA YOG.GREC.,iogurt_greco,caseari,proteine_pronte,1000.0,g,no
-LATTIC.SPALM.LIGHT,formaggio_spalmabile,caseari,proteine_pronte,200.0,g,no
-FRUTTI BOSCO SURGEL.,frutta,frutti_di_bosco,colazione_e_altro,750.0,g,no
-*C- ZUCCHINE SCURE PAD.,zucchine,ortaggi,vegetali_da_cucinare,1118.0,g,todo
-C- CETRIOLI,barattiere,ortaggi,contorno_fresco,724.0,g,todo
-*POM.GRAPP.CILIEGIA,pomodoro_insalata,pomodori_insalata,contorno_fresco,,,todo
-DITALONI RIGATI CONA,pasta,pasta,base_cucina,500.0,g,todo
-MAIONESE -65% GRAS.C,maionese,maionese_zero,contenimento,250.0,ml,todo
-GRANAR OGGI PUOI MOZ,mozzarella_light,caseari,proteine_pronte,300.0,g,todo
-KIMCHI FRESCO BIO AS,kimchi,fermentati,contorno,1.0,,todo
-PECORINO ROMANO DOP,pecorino,caseari,proteine_pronte_lussuose,1.0,,todo
 TERRICCIO FIORI 20L,,,,1.0,,todo
+THE ZERO CONAD PESCA,te_zero,bibite_zero,contenimento,1500.0,ml,no
+TR.PROSC.CRUDO STAG.,Prosciutto Crudo Trancio,prosciutto_crudo,proteine_pronte,1387.0,g,no
+TREVALI VIVI LEGGERO A.D.LT.1,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
+TRIS DI VERDURE,verdure,verdure_cotte,vegetali_pronti,1.0,,todo
 TRUVIA DOYPACK ERIDA,stevia,dolcificante,colazione_base,150.0,g,todo
-C- MELONE RETATO PL.SF.,melone_giallo,frutta,colazione_e_altro,1982.0,g,todo
-CECI CONAD GR.400,ceci,legumi_secchi,proteine_da_cuocere,400.0,g,todo
-OROGEL SOIA GR.330,soia_edamame,legumi_freschi_surgelati,proteine_da_cuocere,330.0,g,todo
-FAG.CANNELLINI CONAD,fagioli,legumi_secchi,proteine_da_cuocere,400.0,g,todo
-*C- BANANE CHIQUITTA,,,,1.157,,todo
-CACIORICOTTA MISTO K,,,,1.0,,todo
-PESCHE TABACCHIERA C,,,,1.0,,todo
-UOVA MEDIE CPQ T6,,,,1.0,,todo
-BASILICO CONAD VASSO,,,,1.0,,todo
-PANE AI CEREALI,,,,1.0,,todo
-CRUDO ST.100 F&C CON,,,,1.0,,todo
-TRIS DI VERDURE,,,,1.0,,todo
-*RICOT.LIGHT 100X2 CP,,,,1.0,,todo
-SHOPPER CONAD BIODEG,,,,1.0,,todo
-BEVANDA BIOLOG. SOIA,,,,1.0,,todo
-BEVANDA BIOLOG.SOIA,,,,1.0,,todo
-ARANCIATA ZERO ZUCCH,,,,1.0,,todo
-STEVA,,,,1.0,,todo
-SHOPPER BIODEGRAD.,,,,1.0,,todo
+UOVA MEDIE CPQ T6,uova,uova,proteine_pronte,,,todo
+VALERIANA CPQ BS GR.,insalata_in_busta,insalata_fresca,contorno_fresco,,g,no
+VERMICELLI DIVELLA,pasta,pasta,base_cucina,,g,no
+VIVIBENE SOIA S_Z BIO LT.1,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
+VIVIBENE SOIA S.Z BIO LT.1,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
+YOG.GR.0% BIA.1 PIAC,iogurt_greco,caseari,proteine_pronte,1000.0,g,no
+YOMO DELTA YOG.GREC.,iogurt_greco,caseari,proteine_pronte,1000.0,g,no
+MELONE RETATO,melone_retato,frutta,colazione_e_altro,,g,todo
+BANANE,banane,frutta,colazione_base,,g,todo
+BEV.SOIA CALCIO VITA,latte_soia,latte_sostenibile,colazione_base,966.0,ml,todo
+FIOCCHI DI AVENA,,,,1.0,,todo
+*MOZZ.LIGHT 125X3 PIA,mozzarella_light,caseari,proteine_pronte,2.0,,todo
+x PECORINO GRATTUGIA,pecorino,caseari,proteine_pronte_lussuose,,g,todo
+BANANE PREMIUM COL.4,banane,frutta,colazione_base,1.0,,todo
+ROTOLO O/FRUTTA C.M.,,,,1.0,,todo
+PARMAREGGIO PARM.REG,parmigiano,caseari,proteine_pronte_lussuose,1.0,,todo
+ALTER SHOPPER BIO 30,buste,buste,logistica,1.0,,todo
+GENTILINA,,,,1.0,,todo
+POM.VERDE TONDO MEDI,pomodoro_insalata,pomodori_insalata,contorno_fresco,1.0,,todo
+MELONE GIALLO,melone_giallo,frutta,colazione_e_altro,1.0,,todo
+DI DIO POLPO G150,,,,1.0,,todo
+NATURELLE ALL.A TERR,insalata_pronta,insalata_fresca,contorno_fresco,1.0,,todo
+LATT.ICEBERG PALLA C,iceberg,insalata_fresca,contorno_fresco,1.0,,todo
+LIGUORI LE SPEC.CONC,,,,1.0,,todo
+DIVELLA 27 FLC GR500,pasta,pasta,base_cucina,500.0,g,todo
+LEVANTE P.SEM.GR.500,,,,1.0,,todo
+CONAD ZUPPA DI PESCE,pesce_surgelato,pesce,proteine_da_cuocere,1.0,,todo
+ALIMENTARI/VARIE,,,,1.0,,todo
+LATTUGA ROMANA CHIAR,lattuga_romana,insalata_fresca,contorno_fresco,1.0,,todo
+P.REGG.GRATT.100 CON,parmigiano,caseari,proteine_pronte_lussuose,1.0,,todo
+LIMONI CPQ N 4 GR.50,limoni,limoni,base_cucina,1.0,,todo
+CARNE,carne,carne_rossa,proteine_da_cuocere,1.0,,todo
+IND.SCAROLA FLOWPACK,scarola,insalata_fresca,contorno_fresco,1.0,,todo
+TROCADERO,,,,1.0,,todo
+SA.SP.20.E.42*44 15P,,,,1.0,,todo
+CACAO IN POLVERE,cacao,cacao,colazione_base,1.0,,todo
+COUSCOUS ITALIANO,couscous,couscous,base_cucina,1.0,,todo
+STEVIA,stevia,dolcificante,colazione_e_altro,1.0,,todo
+BASILICO 50g,,,,1.0,,todo
+PARMIG.REGGIANO 10,,,,1.0,,todo

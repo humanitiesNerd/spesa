@@ -8,6 +8,10 @@ from pathlib import Path
 
 import pandas as pd
 
+from scripts.receipt_quality import (
+    apply_manual_handling, frame_records, quality_summary, selection_filter,
+    snapshot_or_partial, write_snapshot,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -139,6 +143,9 @@ def normalize_automatic_items(items: pd.DataFrame) -> pd.DataFrame:
         )
 
     normalized = items.copy()
+    for column in ("description_norm", "category", "function"):
+        if column not in normalized.columns:
+            normalized[column] = pd.NA
 
     if "payment_date" not in normalized.columns:
         normalized["payment_date"] = normalized["receipt_date"]
@@ -240,12 +247,13 @@ def validate_manual_transactions(items: pd.DataFrame) -> None:
             )
 
 
-def load_manual_items() -> pd.DataFrame:
-    if not MANUAL_ITEMS_CSV.exists():
+def load_manual_items(path: Path | None = None) -> pd.DataFrame:
+    path = MANUAL_ITEMS_CSV if path is None else path
+    if not path.exists():
         return pd.DataFrame()
 
     manual = pd.read_csv(
-        MANUAL_ITEMS_CSV,
+        path,
         dtype={
             "receipt_id": "string",
             "replaces_receipt_id": "string",
@@ -255,7 +263,7 @@ def load_manual_items() -> pd.DataFrame:
     missing = MANUAL_REQUIRED_COLUMNS - set(manual.columns)
     if missing:
         raise ValueError(
-            f"Mancano colonne in {MANUAL_ITEMS_CSV}: {sorted(missing)}"
+            f"Mancano colonne in {path}: {sorted(missing)}"
         )
 
     manual = manual[
@@ -268,13 +276,13 @@ def load_manual_items() -> pd.DataFrame:
     manual["payment_date"] = parse_date_column(
         manual,
         "payment_date",
-        MANUAL_ITEMS_CSV,
+        path,
     ).dt.strftime("%Y-%m-%d")
 
     manual["competence_date"] = parse_date_column(
         manual,
         "competence_date",
-        MANUAL_ITEMS_CSV,
+        path,
     ).dt.strftime("%Y-%m-%d")
 
     manual = parse_manual_numeric_columns(manual)
@@ -285,7 +293,7 @@ def load_manual_items() -> pd.DataFrame:
     if not invalid_indexes.empty:
         examples = sorted(invalid_indexes.astype(str).unique())[:5]
         raise ValueError(
-            f"Alcuni line_index in {MANUAL_ITEMS_CSV} non sono interi: "
+            f"Alcuni line_index in {path} non sono interi: "
             f"{examples}"
         )
 
@@ -760,8 +768,16 @@ def main() -> None:
     )
     automatic_items = normalize_automatic_items(automatic_items)
 
+    snapshot = snapshot_or_partial(ITEMS_CSV, frame_records(automatic_items))
     manual_items = load_manual_items()
+    inventory = apply_manual_handling(snapshot["receipts"], frame_records(manual_items))
+    support_ids = {r["receipt_id"] for r in inventory if r["role"] == "documento_supporto"}
+    automatic_items = automatic_items[
+        ~automatic_items["receipt_id"].astype(str).isin(support_ids)
+    ].copy()
     all_items = merge_manual_items(automatic_items, manual_items)
+    statuses = {rid: record["status"] for record in inventory for rid in record["item_receipt_ids"]}
+    all_items["receipt_status"] = all_items["receipt_id"].astype(str).map(statuses)
 
     items = filter_items_by_period(
         all_items,
@@ -769,14 +785,6 @@ def main() -> None:
         to_date=args.to_date,
         date_basis=args.date_basis,
     )
-
-    if items.empty:
-        print(
-            "Nessuna riga trovata nel periodo richiesto: "
-            f"{format_period(args.from_date, args.to_date)} "
-            f"(base data: {args.date_basis})."
-        )
-        return
 
     mapping = load_mapping()
     mapping = update_mapping_with_missing_items(items, mapping)
@@ -802,6 +810,17 @@ def main() -> None:
 
     output_csv.parent.mkdir(exist_ok=True)
     enriched.to_csv(output_csv, index=False)
+    selection = selection_filter(
+        frame_records(all_items), frame_records(items), stage="arricchimento",
+        date_column="payment_date" if args.date_basis == "payment" else "competence_date",
+        date_basis=args.date_basis, from_date=args.from_date, to_date=args.to_date,
+    )
+    write_snapshot(
+        output_csv, inventory, complete=snapshot["inventory_complete"],
+        filters=snapshot["filters"] + [selection],
+    )
+    print("\n".join(quality_summary(inventory, complete=snapshot["inventory_complete"])))
+    print(f"Righe escluse perché senza data: {sum(selection['missing_date_rows'].values())}")
 
     mapped_count = (
         enriched["description_raw"] != enriched["category"]

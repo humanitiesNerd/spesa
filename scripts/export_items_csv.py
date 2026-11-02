@@ -7,6 +7,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+from scripts.enrich_items import load_manual_items
+from scripts.receipt_quality import (
+    ITEM_QUALITY_FIELDS, build_inventory, frame_records, item_quality_fields,
+    quality_summary, write_snapshot,
+)
 from scripts.receipt_groups import (
     DEFAULT_GROUPS_DIR,
     DEFAULT_TRANSCRIPTIONS_DIR,
@@ -40,6 +45,7 @@ FIELDNAMES = [
     "net_amount",
     "vat_rate",
     "parser_warning",
+    *ITEM_QUALITY_FIELDS,
 ]
 
 
@@ -83,6 +89,7 @@ def flatten_receipt(receipt: dict[str, Any]) -> list[dict[str, Any]]:
     store = receipt.get("store") or {}
 
     items = receipt.get("items") or []
+    quality = item_quality_fields(receipt)
     rows: list[dict[str, Any]] = []
 
     for item in items:
@@ -109,6 +116,7 @@ def flatten_receipt(receipt: dict[str, Any]) -> list[dict[str, Any]]:
                 "net_amount": item.get("net_amount", ""),
                 "vat_rate": item.get("vat_rate", ""),
                 "parser_warning": "; ".join(str(w) for w in warnings),
+                **quality,
             }
         )
 
@@ -125,11 +133,22 @@ def export_items_csv(
     output_csv: Path = OUTPUT_CSV,
     groups_dir: Path = DEFAULT_GROUPS_DIR,
     transcriptions_dir: Path = DEFAULT_TRANSCRIPTIONS_DIR,
+    originals_dir: Path | None = None,
+    recomposed_dir: Path | None = None,
+    manual_items_csv: Path | None = None,
 ) -> int:
     registry = load_receipt_groups(
         groups_dir=groups_dir,
         transcriptions_dir=transcriptions_dir,
         require_transcriptions=False,
+    )
+    manual_path = (parsed_dir.parent / "data" / "manual_items.csv"
+                   if manual_items_csv is None else manual_items_csv)
+    inventory = build_inventory(
+        parsed_dir=parsed_dir, groups_dir=groups_dir,
+        transcriptions_dir=transcriptions_dir, originals_dir=originals_dir,
+        recomposed_dir=recomposed_dir,
+        manual_rows=frame_records(load_manual_items(manual_path)),
     )
 
     rows: list[dict[str, Any]] = []
@@ -151,7 +170,9 @@ def export_items_csv(
         writer.writeheader()
         writer.writerows(rows)
 
+    write_snapshot(output_csv, inventory)
     print(f"Esportate {len(rows)} righe in {output_csv}")
+    print("\n".join(quality_summary(inventory, complete=True)))
     return len(rows)
 
 

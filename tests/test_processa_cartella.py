@@ -5,6 +5,16 @@ import pytest
 from scripts.processa_cartella import processa_cartella
 
 
+@pytest.fixture(autouse=True)
+def isolated_default_source_directories(tmp_path, monkeypatch):
+    for name, directory in {
+        "TRANSCRIPTIONS_DIR": "trascrizioni",
+        "DEFAULT_RECOMPOSED_DIR": "trascrizioni_ricomposte",
+        "DEFAULT_GROUPS_DIR": "receipt_groups",
+    }.items():
+        monkeypatch.setattr(f"scripts.processa_cartella.{name}", tmp_path / directory)
+
+
 def test_processa_cartella_processes_supported_images(tmp_path, monkeypatch):
     input_dir = tmp_path / "input"
     parsed_dir = tmp_path / "parsed_receipts"
@@ -99,6 +109,7 @@ def test_processa_cartella_ignores_unsupported_files(tmp_path, monkeypatch):
         "processati": [],
         "saltati": [],
         "falliti": [],
+        "qualita": [],
     }
 
 
@@ -394,11 +405,14 @@ def test_processa_cartella_skips_an_already_parsed_group(tmp_path, monkeypatch):
         parsed_dir=parsed_dir,
     )
 
-    assert results == {
+    assert {key: value for key, value in results.items() if key != "qualita"} == {
         "processati": [],
         "saltati": ["gruppo:first"],
         "falliti": [],
     }
+    assert len(results["qualita"]) == 1
+    assert results["qualita"][0]["receipt_id"] == "first"
+    assert results["qualita"][0]["status"] == "da_rivedere"
 
 
 def test_processa_cartella_ignores_groups_unrelated_to_the_input_directory(

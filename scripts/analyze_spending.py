@@ -9,6 +9,9 @@ import re
 
 import pandas as pd
 
+from scripts.receipt_quality import (
+    frame_records, selection_filter, snapshot_or_partial, write_analysis_quality,
+)
 try:
     import matplotlib
 
@@ -430,19 +433,10 @@ def write_summary(
 def main() -> None:
     args = parse_args()
 
-    items = load_items(args.input, date_basis=args.date_basis)
+    all_items = load_items(args.input, date_basis=args.date_basis)
+    snapshot = snapshot_or_partial(args.input, frame_records(all_items))
     items = filter_items_by_period(
-        items,
-        from_date=args.from_date,
-        to_date=args.to_date,
-    )
-
-    if items.empty:
-        print("Nessuna riga trovata nel periodo richiesto.")
-        return
-
-    start, end = effective_period(
-        items,
+        all_items,
         from_date=args.from_date,
         to_date=args.to_date,
     )
@@ -457,6 +451,24 @@ def main() -> None:
         )
     )
     output_dir.mkdir(parents=True, exist_ok=True)
+    selection = selection_filter(
+        frame_records(all_items), frame_records(items), stage="analisi",
+        date_column="payment_date" if args.date_basis == "payment" else "competence_date",
+        date_basis=args.date_basis, from_date=args.from_date, to_date=args.to_date,
+    )
+    quality_text = write_analysis_quality(
+        output_dir, snapshot, frame_records(all_items), frame_records(items), selection,
+    )
+    print(quality_text)
+    if items.empty:
+        (output_dir / "summary.txt").write_text(
+            "Nessuna riga trovata nel periodo richiesto.\n\n" + quality_text,
+            encoding="utf-8",
+        )
+        print("Nessuna riga trovata nel periodo richiesto. Vedi data_quality.txt.")
+        return
+
+    start, end = effective_period(items, from_date=args.from_date, to_date=args.to_date)
 
     (
         daily_report,
@@ -544,6 +556,8 @@ def main() -> None:
         daily_average=daily_average,
         projected_30_days=projected_30_days,
     )
+    with summary_path.open("a", encoding="utf-8") as handle:
+        handle.write("\n" + quality_text)
 
     print(f"Periodo: {start.date().isoformat()} -> {end.date().isoformat()}")
     print(f"Base temporale: {args.date_basis}")
