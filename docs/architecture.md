@@ -417,6 +417,10 @@ discount_amount
 net_amount
 vat_rate
 parser_warning
+receipt_status
+receipt_match_total
+receipt_warning
+receipt_unparsed_line_count
 ```
 
 The stable key for an item is the pair:
@@ -428,6 +432,44 @@ receipt_id + line_index
 During export, the receipt-group registry marks non-canonical fragment IDs as
 obsolete. Parsed files with those IDs are skipped so they cannot duplicate the
 canonical logical receipt.
+
+### Receipt-level quality and coverage
+
+`scripts/receipt_quality.py` inventories the union of available photographs,
+individual and recomposed transcriptions, parsed receipts, and declared groups.
+It emits one record per logical document, including documents with no parsed
+file or no items. Non-canonical grouped fragments do not become separate
+receipts. "Complete" refers to these local sources, not to purchases or photos
+that have never been added to the project.
+
+The inventory describes the **saved parsed files**. It does not silently run
+the latest parser, OCR, or export pipeline. Records preserve source paths,
+missing/invalid transcriptions, duplicate or missing images, item count, date,
+printed and calculated totals, reconciliation, unparsed-line count, receipt
+warnings, and aggregated item warnings.
+
+The added item columns are additive: `parser_warning` retains its original
+item-level meaning; `receipt_warning` carries receipt-level warnings and
+derived problems such as a missing date or failed total. `receipt_status`
+and `receipt_match_total` expose the receipt's state on every exported item.
+`receipt_unparsed_line_count` also makes uninterpreted lines visible without
+assuming every administrative or scale line is an invalid purchase.
+
+Every item export writes adjacent `items.receipts.csv` (the readable inventory)
+and `items.quality.json` (schema version 1). The JSON binds the inventory to the
+exact CSV bytes with SHA-256 and carries source-coverage availability and filter
+history. Enrichment propagates these files using its own output stem, including
+period-specific stems. A mismatching sidecar stops the operation and requests
+regeneration; an older CSV without a sidecar remains readable but is explicitly
+marked as having unverified source coverage. The source coverage cannot be
+reconstructed from item rows alone because empty receipts have already vanished.
+
+Generated quality files are outputs, not manual correction inputs. The standalone
+command `uv run python -m scripts.receipt_quality` refreshes only the independent
+`exports/receipt_status.csv` inventory. It does not replace an export's sidecar.
+Folder processing includes the inventory under `results["qualita"]`, prints its
+summary, and its CLI saves the same independent inventory, covering existing
+parsed files even when processing skips them.
 
 ## Stage 6: enrichment and human correction
 
@@ -495,6 +537,16 @@ total is supplied, for accounting reconciliation. If a reconstruction replaces
 an automatic receipt, the original automatic rows are excluded before the two
 sources are combined.
 
+The quality inventory uses the same validated, approved manual inputs.
+`gestito_manualmente` requires a replacement with an expected total that
+reconciles. The original parser problems remain available in the record rather
+than being erased. Referenced supporting documents are labeled
+`documento_supporto` and their automatic rows are excluded from enrichment so
+they cannot become additional purchases. A manual adjustment without replacement
+does not resolve an automatic parsing failure. Changed or withdrawn approvals
+are re-evaluated during enrichment. Independent approved manual transactions
+have their own role and do not require invented photographs or OCR artifacts.
+
 ### Enriched output
 
 The default output is:
@@ -529,6 +581,17 @@ enrichment. Its standard outputs include:
 - spending by source type CSV;
 - a textual period summary with total, daily average, and 30-day projection;
 - optional composition CSV and pie chart for a selected function.
+- `receipt_status.csv`, with every inventoried document, its quality state,
+  available/selected item rows, and inclusion or exclusion from the analysis;
+- `data_quality.txt`, also appended to `summary.txt`, describing source coverage,
+  unresolved and manually handled cases, and date-filter exclusions.
+
+Quality outputs are written even if no item survives the date filter. Inventory
+counts describe all source documents; inclusion counts describe the actual input
+and selected rows. Filter history preserves missing-date and out-of-period
+exclusions made during enrichment, before analysis received the CSV. Missing
+dates cannot be assigned to a requested period. A failed receipt total is
+reported but does not automatically exclude its items or alter spending totals.
 
 Reports are derived from the enriched dataset. Production totals and categories
 must not be duplicated as literals in analysis code.
