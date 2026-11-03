@@ -21,8 +21,8 @@ BEV.CONAD MELOG/SAMB,succo_di_frutta_zero,bibite_zero,contenimento,1000.0,ml,no
 BEV.CONAD SOIA 1L,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
 BEV.SZ MAND.1 PIACER,latte_mandorla,latte_sostenibile,colazione_base,1000.0,ml,no
 BEV.SZ SOIA 1 PIACER,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,no
-BEVANDA BIOLOG. SOIA,latte_soia,latte_sostenibile,colazione_base,1.0,l,todo
-BEVANDA BIOLOG.SOIA,latte_soia,latte_sostenibile,colazione_base,1.0,l,todo
+BEVANDA BIOLOG. SOIA,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,todo
+BEVANDA BIOLOG.SOIA,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,todo
 BIBITA GASSATA,bibita_gassata_zero,bibite_zero,contenimento,,,no
 BUSTA ECOLOGICA,buste,buste,logistica,,,no
 C- CETRIOLI,barattiere,ortaggi,contorno_fresco,724.0,g,todo
@@ -125,7 +125,7 @@ YOG.GR.0% BIA.1 PIAC,iogurt_greco,caseari,proteine_pronte,1000.0,g,no
 YOMO DELTA YOG.GREC.,iogurt_greco,caseari,proteine_pronte,1000.0,g,no
 MELONE RETATO,melone_retato,frutta,colazione_e_altro,,g,todo
 BANANE,banane,frutta,colazione_base,,g,todo
-BEV.SOIA CALCIO VITA,latte_soia,latte_sostenibile,colazione_base,966.0,ml,todo
+BEV.SOIA CALCIO VITA,latte_soia,latte_sostenibile,colazione_base,1000.0,ml,todo
 FIOCCHI DI AVENA,,,,1.0,,todo
 *MOZZ.LIGHT 125X3 PIA,mozzarella_light,caseari,proteine_pronte,2.0,,todo
 x PECORINO GRATTUGIA,pecorino,caseari,proteine_pronte_lussuose,,g,todo
@@ -154,5 +154,25 @@ SA.SP.20.E.42*44 15P,,,,1.0,,todo
 CACAO IN POLVERE,cacao,cacao,colazione_base,1.0,,todo
 COUSCOUS ITALIANO,couscous,couscous,base_cucina,1.0,,todo
 STEVIA,stevia,dolcificante,colazione_e_altro,1.0,,todo
-BASILICO 50g,,,,1.0,,todo
-PARMIG.REGGIANO 10,,,,1.0,,todo
+BASILICO 50g,basilico,odori,base_cucina,1.0,,todo
+PARMIG.REGGIANO 10,parmigiano,caseari,proteine_pronte_lussuose,1.0,,todo
+TREVLALLI VIVI LEGGERO A.D.LT.1,,,,1.0,,todo
+SLX YOG.GRECO BIANCO O_GR450,iogurt_greco,caseari,proteine_pronte,1.0,,todo
+SLX PROSC.CRUDO A FETTE GR120,Prosciutto Crudo,prosciutto_crudo,proteine_pronte,1.0,,todo
+VARIE,,,,1.0,,todo
+BUSTA MED.,,,,1.0,,todo
+RITAGLI SALUMI CRUDI V,salumi,salumi,proteine_pronte,1.0,,todo
+VARIE 4%,,,,1.0,,todo
+MUTTI SALSA PRONTA D,passata_pomodoro,passata_pomodoro,base_cucina,1.0,,todo
+x PARMAREGGIO PARM.R,parmigiano,caseari,proteine_pronte_lussuose,1.0,,todo
+FRUTTA,frutta,frutta,frutta,1.0,,todo
+FONDINO DI PANCET.,pancetta_frattagle,salumi,proteine_pronte,1.0,,todo
+FONDINO PROSCIUT.CO,Prosciutto Crudo,prosciutto_crudo,proteine_pronte,1.0,,todo
+CADEMART.CACIOT.ROCC,Ricotta vaccina,caseari,proteine_pronte,1.0,,todo
+SANGUEDOLCE RICOTTA,Ricotta vaccina,caseari,proteine_pronte,1.0,,todo
+COCOMERI BARATTIERI,barattiere,ortaggi,contorno_fresco,1.0,,todo
+CIPOLLA ROSSA 40/60,cipolle,ortaggi,base_cucina,1.0,,todo
+SALE MARINO FINO KG1,sale,sale,base_cucina,1.0,,todo
+DELIZIOSA RICOTTA FR,Ricotta vaccina,caseari,proteine_pronte,1.0,,todo
+AGLIO BIANCO SECCO R,aglio,aglio,base_cucina,1.0,,todo
+SENAPE SQUEEZER G300,senape,senape,contenimento,1.0,,todo

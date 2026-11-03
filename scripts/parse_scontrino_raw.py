@@ -55,6 +55,11 @@ UNIT_QTY_RE = re.compile(
     re.IGNORECASE,
 )
 
+LIDL_PIECE_QTY_RE = re.compile(
+    rf"^Cad\s+(?P<unit>{UNIT_PRICE_RE})\s+Pz\.\s*(?P<qty>\d+)$",
+    re.IGNORECASE,
+)
+
 # Alcuni OCR spostano IVA e importo sulla riga quantitativa e lasciano la
 # descrizione sulla riga seguente:
 #
@@ -295,6 +300,20 @@ def parse_total_line(line_index: int, line: str) -> TotalLine | None:
 def parse_unit_quantity_line(line_index: int, line: str) -> QuantityLine | None:
     match = UNIT_QTY_RE.match(line)
 
+    if not match:
+        return None
+
+    return QuantityLine(
+        line_index=line_index,
+        raw_line=line,
+        quantity=euro_to_float(match.group("qty")),
+        unit_price=euro_to_float(match.group("unit")),
+        unit="unit",
+    )
+
+
+def parse_lidl_piece_quantity_line(line_index: int, line: str) -> QuantityLine | None:
+    match = LIDL_PIECE_QTY_RE.fullmatch(line)
     if not match:
         return None
 
@@ -1039,6 +1058,8 @@ def parse_raw_lines(
         ]
 
     metadata, warnings = parse_metadata(raw_lines)
+    store_name = metadata["negozio"]["nome"] or ""
+    is_lidl = store_name.casefold().split(maxsplit=1)[:1] == ["lidl"]
     vat_rates = collect_vat_rates(raw_lines, warnings)
     for warning in initial_warnings:
         append_warning_once(warnings, warning)
@@ -1119,6 +1140,32 @@ def parse_raw_lines(
 
             pending_quantity_amount = parsed
             continue
+
+        if is_lidl:
+            trailing_qty = parse_lidl_piece_quantity_line(line_index, line)
+            if isinstance(parsed, QuantityLine) and parsed.unit == "kg":
+                trailing_qty = parsed
+
+            if trailing_qty is not None:
+                previous_item = items[-1] if items else None
+                if (
+                    previous_item is not None
+                    and previous_item["line_index"] == line_index - 1
+                    and previous_item["unit_price"] is None
+                    and trailing_qty.quantity > 0
+                    and quantity_matches_amount(
+                        trailing_qty.quantity,
+                        trailing_qty.unit_price,
+                        previous_item["gross_amount"],
+                    )
+                ):
+                    previous_item["quantity"] = trailing_qty.quantity
+                    previous_item["unit_price"] = trailing_qty.unit_price
+                    previous_item["unit"] = trailing_qty.unit
+                    previous_item["raw_lines"].append(line)
+                else:
+                    unparsed_lines.append(line)
+                continue
 
         if isinstance(parsed, QuantityLine):
             if pending_qty is not None:

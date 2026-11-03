@@ -49,7 +49,7 @@ documentation in the same change.
 - Python: 3.12 or newer.
 - Dependency and command runner: `uv`.
 - Test runner: `pytest`.
-- Version control: Git repository with Jujutsu interoperability.
+- Version control: Jujutsu (`jj`), with a colocated Git backend.
 - Run commands from the repository root.
 
 Set up the environment with:
@@ -189,7 +189,7 @@ data.
 
 ## Change workflow
 
-1. Inspect `git status --short` and, when available, `jj status` before editing.
+1. Inspect `jj status` and `jj diff` before editing.
 2. Treat all pre-existing modifications and untracked files as user work.
 3. Identify the smallest affected pipeline stage and its inputs and outputs.
 4. Read the relevant tests before changing behavior.
@@ -200,8 +200,14 @@ data.
    output rewrites.
 9. Report what changed, what was tested, and any remaining uncertainty.
 
+Use `jj` for version-control operations, including status, diffs, creating and
+describing commits, splitting changes, bookmarks, history, and pushing. The Git
+backend does not make Git the project workflow. Do not use Git commands as a
+fallback if `jj` fails; report the error and resolve it using `jj`. Use Git
+directly only when the user explicitly requests it.
+
 Do not commit, move bookmarks, rewrite history, or push unless the user asks.
-Never perform destructive Git or Jujutsu operations without explicit approval.
+Never perform destructive version-control operations without explicit approval.
 
 ## Coding conventions
 
@@ -263,8 +269,9 @@ Never commit or expose:
 - real exports, reports, warnings, or manual correction files;
 - card details, addresses, fiscal identifiers, or full purchase histories.
 
-Before adding any file, check `.gitignore` and `git diff --cached`. Public tests
-and documentation must use synthetic, minimal, or deliberately anonymized data.
+Before recording or publishing a change, check `.gitignore`, `jj status`, and
+`jj diff`. Public tests and documentation must use synthetic, minimal, or
+deliberately anonymized data.
 The public history has already required privacy cleanup once; prevention is a
 hard requirement.
 

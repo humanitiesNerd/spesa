@@ -160,3 +160,17 @@ def test_parser_cli_accepts_exactly_one_transcription(monkeypatch, capsys):
 
     assert exc_info.value.code == 1
     assert "<trascrizione_raw.json>" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "case", load_fixture("lidl_quantita_postposte.json"), ids=lambda case: case["id"]
+)
+def test_lidl_quantita_postposte(case):
+    parsed = parse_raw_lines(case["raw_lines"])
+
+    assert [
+        [item["quantity"], item["unit_price"], item["unit"], item["gross_amount"]]
+        for item in parsed["items"]
+    ] == case["expected"]
+    assert parsed["unparsed_lines"] == case["unparsed"]
+    assert parsed["validation"]["match_total"] is True

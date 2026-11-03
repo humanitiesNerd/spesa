@@ -1,0 +1,54 @@
+[
+  {
+    "id": "due-confezioni",
+    "raw_lines": [
+      "LIDL",
+      "DESCRIZIONE IVA PREZZO(€)",
+      "BEVANDA BIOLOG.SOIA 22% 0,99",
+      "BEVANDA BIOLOG.SOIA 22% 1,98",
+      "Cad 0,99 Pz. 2",
+      "TOTALE COMPLESSIVO 2,97"
+    ],
+    "expected": [[1, null, "unit", 0.99], [2, 0.99, "unit", 1.98]],
+    "unparsed": []
+  },
+  {
+    "id": "banane-e-quattro-confezioni",
+    "raw_lines": [
+      "Lidl Italia S.r.l. a socio unico",
+      "DESCRIZIONE IVA PREZZO(€)",
+      "BANANE 4% 0,95",
+      "0,966 kg x 0,98 EUR/kg",
+      "BEV.SOIA CALCIO VITA 22% 3,96",
+      "Cad 0,99 Pz. 4",
+      "TOTALE COMPLESSIVO 4,91"
+    ],
+    "expected": [[0.966, 0.98, "kg", 0.95], [4, 0.99, "unit", 3.96]],
+    "unparsed": []
+  },
+  {
+    "id": "sette-confezioni",
+    "raw_lines": [
+      "LIDL",
+      "DESCRIZIONE IVA PREZZO(€)",
+      "BEV.SOIA CALCIO VITA 22% 6,93",
+      "Cad 0,99 Pz. 7",
+      "TOTALE COMPLESSIVO 6,93"
+    ],
+    "expected": [[7, 0.99, "unit", 6.93]],
+    "unparsed": []
+  },
+  {
+    "id": "peso-incompatibile-non-trasferito",
+    "raw_lines": [
+      "LIDL",
+      "DESCRIZIONE IVA PREZZO(€)",
+      "ARTICOLO A 4% 2,00",
+      "0,966 kg x 0,98 EUR/kg",
+      "ARTICOLO B 22% 0,95",
+      "TOTALE COMPLESSIVO 2,95"
+    ],
+    "expected": [[1, null, "unit", 2.0], [1, null, "unit", 0.95]],
+    "unparsed": ["0,966 kg x 0,98 EUR/kg"]
+  }
+]
