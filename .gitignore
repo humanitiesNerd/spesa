@@ -3,6 +3,7 @@
 __pycache__/
 *.pyc
 *.jpg
+!docs/images/bank_[1-4].jpg
 *.jpeg
 !docs/images/
 !docs/images/*.jpeg
