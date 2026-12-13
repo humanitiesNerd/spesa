@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from scripts.identita import add_selection, select_records, selection_dir
 from datetime import date
 from pathlib import Path
 import re
@@ -88,7 +89,10 @@ def parse_args() -> argparse.Namespace:
         ),
     )
 
+    add_selection(parser, paths=False)
     args = parser.parse_args()
+    if args.id and args.tutti:
+        parser.error("--id esclude --tutti")
 
     if (
         args.from_date is not None
@@ -107,7 +111,9 @@ def load_items(input_csv: Path, date_basis: str) -> pd.DataFrame:
             "Esegui prima: uv run python -m scripts.enrich_items"
         )
 
-    items = pd.read_csv(input_csv, dtype={"receipt_id": "string"})
+    items = pd.read_csv(input_csv, dtype={
+        "receipt_id": "string", "legacy_line_index": "Int64", "supporting_document": "string",
+    })
 
     required_columns = {
         "net_amount",
@@ -435,6 +441,12 @@ def main() -> None:
 
     all_items = load_items(args.input, date_basis=args.date_basis)
     snapshot = snapshot_or_partial(args.input, frame_records(all_items))
+    ids = getattr(args, "id", None)
+    if ids:
+        records = select_records(snapshot["receipts"], ids)
+        snapshot.update(receipts=records, inventory_complete=False)
+        allowed = {key for r in records for key in r["item_receipt_ids"]}
+        all_items = all_items[all_items.receipt_id.isin(allowed)]
     items = filter_items_by_period(
         all_items,
         from_date=args.from_date,
@@ -450,6 +462,9 @@ def main() -> None:
             args.date_basis,
         )
     )
+    if ids or (args.output_dir is None and (not snapshot["inventory_complete"]
+                                          or args.input.resolve() != DEFAULT_INPUT_CSV.resolve())):
+        output_dir = selection_dir(output_dir, snapshot["receipts"]) / output_dir.name
     output_dir.mkdir(parents=True, exist_ok=True)
     selection = selection_filter(
         frame_records(all_items), frame_records(items), stage="analisi",
@@ -481,6 +496,10 @@ def main() -> None:
         end=end,
     )
 
+    items.groupby("description_norm", dropna=False)["net_amount"].sum().round(2).to_csv(
+        output_dir / "spesa_per_prodotto.csv"
+    )
+    items.drop(columns="_analysis_date").to_csv(output_dir / "dettaglio.csv", index=False)
     daily_report.to_csv(
         output_dir / "spesa_giornaliera.csv",
         index=False,

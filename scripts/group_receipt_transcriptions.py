@@ -14,7 +14,7 @@ from scripts.receipt_groups import (
     FragmentSpec,
     ReceiptGroup,
     ReceiptGroupError,
-    load_receipt_group,
+    load_receipt_group, load_receipt_groups,
     resolve_manifest_path,
 )
 
@@ -642,7 +642,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
         )
     )
     parser.add_argument(
-        "manifest",
+        "manifest", nargs="*",
         help=(
             "Percorso del registro JSON oppure receipt_id. Se viene passato "
             "un ID, cerca receipt_groups/<ID>.json."
@@ -672,6 +672,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
         default=DEFAULT_GROUPS_DIR,
         help=f"Directory dei registri (default: {DEFAULT_GROUPS_DIR})",
     )
+    parser.add_argument("--tutti", action="store_true")
     return parser
 
 
@@ -694,10 +695,10 @@ def compose_receipt_group(
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / f"{group.receipt_id}.json"
-    output_path.write_text(
-        json.dumps(output, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    from scripts.editabili import group_digest
+    from scripts.identita import write_json
+    output["group_sha256"] = group_digest(group)
+    write_json(output_path, output)
     return output_path
 
 
@@ -720,13 +721,28 @@ def main() -> None:
     parser = build_argument_parser()
     args = parser.parse_args()
 
-    try:
-        output_path = run(args)
-    except (GroupingError, OSError) as exc:
-        print(f"Errore: {exc}", file=sys.stderr)
-        raise SystemExit(2) from exc
-
-    print(f"Trascrizione ricomposta salvata in: {output_path}")
+    if args.tutti == bool(args.manifest):
+        parser.error("Indicare i manifesti oppure --tutti")
+    groups = load_receipt_groups(args.groups_dir, args.transcriptions_dir,
+                                 require_transcriptions=False)
+    selected = list(groups) if args.tutti else []
+    for name in args.manifest:
+        path = resolve_manifest_path(name, args.groups_dir)
+        group = groups.by_receipt_id.get(name)
+        if group is None:
+            group = load_receipt_group(path, args.transcriptions_dir)
+        if group not in selected:
+            selected.append(group)
+    failed = False
+    for group in selected:
+        try:
+            print(compose_receipt_group(group, originals_dir=args.originals_dir,
+                                        output_dir=args.output_dir))
+        except (GroupingError, OSError, ValueError) as exc:
+            print(f"Errore {group.receipt_id}: {exc}", file=sys.stderr)
+            failed = True
+    if failed:
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

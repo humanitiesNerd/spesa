@@ -13,6 +13,11 @@ import json
 from pathlib import Path
 
 from scripts.receipt_groups import load_receipt_groups
+from scripts.identita import (
+    EDIT, EDIT_NAME, add_selection, aliases, editable_path, fingerprint,
+    group_keys, read_json, registry as identities, resolve, select_records, selection_dir,
+)
+from scripts.editabili import load_editable, group_digest, validate_links
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -94,9 +99,7 @@ def item_quality_fields(receipt: dict) -> dict:
 
 
 def read_parsed(path: Path) -> dict:
-    receipt = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(receipt, dict):
-        raise ValueError(f"{path}: il parsed deve essere un oggetto JSON")
+    receipt = read_json(path)
     expected_id = path.name.removesuffix(".parsed.json")
     if receipt.get("receipt_id", expected_id) != expected_id:
         raise ValueError(f"{path}: receipt_id diverso dal nome del parsed")
@@ -133,19 +136,45 @@ def build_inventory(
     raw = {p.stem: p for p in transcriptions_dir.glob("*.json")}
     recomposed = {p.stem: p for p in recomposed_dir.glob("*.json")}
     parsed = {p.name.removesuffix(".parsed.json"): p for p in parsed_dir.glob("*.parsed.json")}
-    ids = (set(images) | set(raw) | set(parsed) | set(recomposed) | registry.receipt_ids)
-    ids -= registry.obsolete_fragment_ids
+    db = identities(root)
+    index = aliases(db)
+    entries = db["receipts"]
+    supports = {r["support"]["id"]: (rid, r["support"]) for rid, r in entries.items()
+                if "support" in r}
+    groups = {}
+    for group in registry:
+        keys = group_keys(group)
+        rid = resolve(keys, index) or group.receipt_id
+        if rid in groups:
+            raise ValueError(f"{rid}: associazione a più gruppi")
+        groups[rid] = group
+        index.update(dict.fromkeys(keys, rid))
+    copies = defaultdict(list)
+    for path in (root / EDIT).glob("*.json"):
+        match = EDIT_NAME.fullmatch(path.name)
+        copies[match[2] if match else path.name].append(path)
+    ids = {index.get(k, k) for k in set(images) | set(raw) | set(parsed) | set(recomposed)}
+    ids.update(set(entries) | set(groups) | set(copies) | set(supports))
     records = []
     for rid in sorted(ids):
-        group = registry.by_receipt_id.get(rid)
+        entry = entries.get(rid, {})
+        origin = entry.get("origin")
+        manual = origin == "manual"
+        group = groups.get(rid)
+        source_id = (group.receipt_id if group else (entry.get("shots") or [rid])[0])
         specs = group.fragments if group else ()
         image_sets = [
             ([by_name[f.image_name]] if f.image_name in by_name else [])
             if f.image_name else images[f.fragment_id]
             for f in specs
-        ] if group else [images[rid]]
+        ] if group else [images[source_id]]
         transcription_paths = ([f.transcription_path for f in specs] if group
-                               else [transcriptions_dir / f"{rid}.json"])
+                               else [transcriptions_dir / f"{source_id}.json"])
+        if manual:
+            image_sets, transcription_paths = [], []
+        if rid in supports:
+            image_sets = []
+            transcription_paths = [root / ".spesa/supporti" / f"{rid}.json"]
         source_issues = []
         if any(not paths for paths in image_sets):
             source_issues.append("immagine_mancante")
@@ -155,14 +184,17 @@ def build_inventory(
             source_issues.append("trascrizione_mancante")
         if any(path.exists() and not transcription_valid(path) for path in transcription_paths):
             source_issues.append("trascrizione_non_valida")
-        if group and rid not in recomposed:
+        if group and source_id not in recomposed:
             source_issues.append("trascrizione_ricomposta_mancante")
-        elif group and not transcription_valid(recomposed[rid]):
+        elif group and not transcription_valid(recomposed[source_id]):
             source_issues.append("trascrizione_ricomposta_non_valida")
         parsed_error = None
-        if rid in parsed:
+        saved = {}
+        parsed_path = parsed.get(rid, parsed.get(source_id))
+        if parsed_path:
             try:
-                assessed = assess_receipt(read_parsed(parsed[rid]))
+                saved = read_parsed(parsed_path)
+                assessed = assess_receipt(saved)
             except (ValueError, UnicodeDecodeError) as exc:
                 assessed = assess_receipt({})
                 assessed["issues"] = ["parsed_non_valido"]
@@ -170,18 +202,65 @@ def build_inventory(
         else:
             assessed = assess_receipt({})
             assessed["issues"] = ["parsed_mancante"]
+        copy = None
+        detail_error = None
+        if entry:
+            copy = editable_path(root, rid, entry)
+            if not copy.exists():
+                source_issues.append("copia_mancante")
+            if any(path != copy for path in copies[rid]):
+                source_issues.append("origine_incoerente")
+            if entry.get("group") and not group:
+                source_issues.append("manifesto_mancante")
+            if copy.exists():
+                try:
+                    doc = load_editable(copy)
+                    validate_links(entry, doc)
+                    if saved.get("editable_sha256") != fingerprint(doc):
+                        source_issues.append("parsed_da_aggiornare")
+                    if not manual:
+                        source = recomposed.get(source_id) if group else transcription_paths[0]
+                        if source and source.exists() and transcription_valid(source):
+                            if fingerprint(read_json(source)) != doc["source_sha256"]:
+                                source_issues.append("fonte_modificata")
+                        if group and all(p.exists() and transcription_valid(p) for p in transcription_paths):
+                            if doc.get("group_sha256") != group_digest(group):
+                                source_issues.append("gruppo_modificato")
+                except (ValueError, OSError) as exc:
+                    source_issues.append("copia_non_valida")
+                    detail_error = str(exc)
+        elif rid in copies or saved.get("editable_sha256"):
+            source_issues.append("identita_non_registrata")
         assessed["issues"] = unique(source_issues + assessed["issues"])
         if assessed["issues"]:
             assessed["status"] = "da_rivedere"
+        elif manual:
+            assessed["status"] = "manuale"
+        role = "transazione_manuale" if manual else "scontrino"
+        if rid in supports:
+            role = "documento_supporto"
+            assessed["status"] = role
+            if transcription_paths[0].is_file() and (
+                hashlib.sha256(transcription_paths[0].read_bytes()).hexdigest() != supports[rid][1]["sha256"]
+            ):
+                source_issues.append("supporto_modificato")
+            assessed["issues"] = source_issues
         records.append({
-            "receipt_id": rid, "role": "scontrino", **assessed,
+            "receipt_id": rid, "role": role, **assessed,
+            "origin": origin, "aliases": entry.get("aliases", []),
+            "group": group.receipt_id if group else None,
+            "editable_path": str(copy) if copy else None,
+            "parsed_from": saved.get("editable_path"),
+            "editable_sha256": saved.get("editable_sha256"), "editable_error": detail_error,
+            "support": entry.get("support"), "registered_support_for": (
+                [supports[rid][0]] if rid in supports else []),
             "automatic_status": assessed["status"],
             "source_images": [str(p) for paths in image_sets for p in paths],
             "expected_image_count": len(image_sets),
             "transcription_paths": [str(p) for p in transcription_paths],
             "transcription_count": sum(p.exists() for p in transcription_paths),
-            "recomposed_path": str(recomposed[rid]) if rid in recomposed else None,
-            "parsed_path": str(parsed[rid]) if rid in parsed else None,
+            "recomposed_path": str(recomposed[source_id]) if source_id in recomposed else None,
+            "parsed_path": str(parsed_path) if parsed_path else None,
             "parsed_error": parsed_error,
             "manual_receipt_ids": [], "support_for": [],
             "manual_total_verified": None, "item_receipt_ids": [rid],
@@ -197,12 +276,13 @@ def supporting_id(value: str) -> str:
 
 def apply_manual_handling(records: list[dict], manual_rows) -> list[dict]:
     """Use approved rows; callers must also run the normal manual-input validation."""
-    records = copy.deepcopy([r for r in records if r["role"] != "transazione_manuale"])
+    records = copy.deepcopy([r for r in records if r["role"] != "transazione_manuale" or r.get("origin") == "manual"])
     for record in records:
-        record["role"] = "scontrino"
+        record["role"] = ("documento_supporto" if record.get("registered_support_for") else
+                          "transazione_manuale" if record.get("origin") == "manual" else "scontrino")
         record["status"] = record.get("automatic_status", "non_verificato")
         record["manual_receipt_ids"] = []
-        record["support_for"] = []
+        record["support_for"] = record.get("registered_support_for", [])
         record["manual_total_verified"] = None
         record["item_receipt_ids"] = [record["receipt_id"]]
         for key in ("manual_item_count", "manual_net_amount", "manual_expected_total",
@@ -246,6 +326,8 @@ def apply_manual_handling(records: list[dict], manual_rows) -> list[dict]:
         record["manual_payment_dates"] = unique(row.get("payment_date") for row in rows)
         record["manual_competence_dates"] = unique(row.get("competence_date") for row in rows)
         if not targets:
+            if record.get("origin") == "manual":
+                continue
             # An adjustment of an existing receipt does not resolve its parser issues.
             if record["role"] != "transazione_manuale":
                 continue
@@ -419,7 +501,10 @@ def main() -> None:
     )
     parser.add_argument("--project-root", type=Path, default=PROJECT_ROOT)
     parser.add_argument("--output", type=Path)
+    add_selection(parser, paths=False)
     args = parser.parse_args()
+    if args.id and args.tutti:
+        parser.error("--id esclude --tutti")
     root = args.project_root
     records = build_inventory(
         parsed_dir=root / "parsed_receipts", groups_dir=root / "receipt_groups",
@@ -427,8 +512,11 @@ def main() -> None:
         manual_rows=frame_records(load_manual_items(root / "data/manual_items.csv")),
     )
     output = args.output if args.output is not None else root / "exports/receipt_status.csv"
+    if args.id:
+        records = select_records(records, args.id)
+        output = selection_dir(output, records) / output.name
     write_inventory_csv(output, records)
-    print("\n".join(quality_summary(records, complete=True)))
+    print("\n".join(quality_summary(records, complete=not args.id)))
     for record in records:
         if record["status"] == "da_rivedere":
             print(f"- {record['receipt_id']}: " + "; ".join(record["issues"]))

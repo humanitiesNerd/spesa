@@ -9,6 +9,7 @@ import json
 import re
 import sys
 
+from scripts.identita import EDIT, EDIT_NAME, aliases, editable_path, registry, write_json
 from scripts.receipt_grammars.common import (
     PRICE_RE,
     UNIT_PRICE_RE,
@@ -276,6 +277,8 @@ def receipt_id_from_input_path(path: Path) -> str:
 
 
 def output_stem_from_input_path(path: Path) -> str:
+    if match := EDIT_NAME.fullmatch(path.name):
+        return match[2]
     stem = path.stem
 
     if stem.endswith(".raw"):
@@ -1309,6 +1312,9 @@ def receipt_id_from_input_data(data: dict, input_path: Path) -> str:
 
 
 def parse_transcription(input_path: Path) -> dict:
+    if input_path.parent.name == EDIT:
+        from scripts.editabili import load_editable, parse_editable
+        return parse_editable(input_path, load_editable(input_path))
     data = load_transcription(input_path)
     return parse_raw_lines(
         data["raw_lines"],
@@ -1331,10 +1337,11 @@ def save_parsed_receipt(
         target_dir
         / f"{output_stem_from_input_path(input_path)}.parsed.json"
     )
-    output_path.write_text(
-        json.dumps(parsed, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    if input_path.parent.name != EDIT:
+        db = registry(target_dir.parent)
+        if output_stem_from_input_path(input_path) in aliases(db):
+            raise ValueError(f"{input_path}: acquisto registrato, usare parsa sulla copia editabile")
+    write_json(output_path, parsed)
     return output_path
 
 
@@ -1349,8 +1356,22 @@ def main() -> None:
     input_path = Path(sys.argv[1])
 
     try:
-        parsed = parse_transcription(input_path)
-        output_path = save_parsed_receipt(parsed, input_path)
+        if input_path.resolve().parent.name in {"trascrizioni", "trascrizioni_ricomposte"}:
+            from scripts.editabili import logical_sources
+            root = input_path.resolve().parent.parent
+            source, _ = next(logical_sources(root, [input_path]))
+            db = registry(root)
+            rid = aliases(db).get(source.stem)
+            if rid:
+                input_path = editable_path(root, rid, db["receipts"][rid])
+                print(f"Acquisto registrato, leggo la copia: {input_path}")
+        if input_path.resolve().parent.name == EDIT:
+            from scripts.editabili import process_copy
+            result = process_copy(input_path)
+            parsed, output_path = result["parsed"], result["parsed_path"]
+        else:
+            parsed = parse_transcription(input_path)
+            output_path = save_parsed_receipt(parsed, input_path)
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
         print(f"Errore: {exc}", file=sys.stderr)
         sys.exit(2)

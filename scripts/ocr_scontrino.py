@@ -1,19 +1,17 @@
-from openai import OpenAI
-from dotenv import load_dotenv
-from pathlib import Path
-from pillow_heif import register_heif_opener
-from PIL import Image, ImageOps
+import argparse
 import base64
+from functools import lru_cache
 import json
-import sys
+import hashlib
+from pathlib import Path
 import tempfile
 
-
-
-
-from functools import lru_cache
-
+from dotenv import load_dotenv
 from openai import OpenAI
+from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
+
+from scripts.identita import add_selection, selected_paths, write_json
 
 
 @lru_cache(maxsize=1)
@@ -120,35 +118,39 @@ def ocr_scontrino(image_path: Path) -> dict:
     return data
 
 
-def save_transcription(data: dict, image_path: Path) -> Path:
-    TRANSCRIPTIONS_DIR.mkdir(exist_ok=True)
-
-    output_path = TRANSCRIPTIONS_DIR / f"{image_path.stem}.json"
-    output_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-
+def save_transcription(data: dict, image_path: Path, *, output_dir=None) -> Path:
+    folder = output_dir or TRANSCRIPTIONS_DIR
+    folder.mkdir(exist_ok=True, parents=True)
+    output_path = folder / f"{image_path.stem}.json"
+    if output_path.exists():
+        previous = output_path.read_bytes()
+        archived = folder.parent / ".spesa/ocr" / image_path.stem
+        archived.mkdir(mode=0o700, parents=True, exist_ok=True)
+        saved = archived / f"{hashlib.sha256(previous).hexdigest()}.json"
+        if not saved.exists():
+            with saved.open("xb") as stream:
+                stream.write(previous)
+        if saved.read_bytes() != previous:
+            raise OSError(f"Archivio OCR non verificato: {saved}")
+    write_json(output_path, data)
     return output_path
 
 
-def main() -> None:
-    if len(sys.argv) != 2:
-        print("Uso: python scripts/ocr_scontrino.py <path_scontrino>")
-        sys.exit(1)
-
-    image_path = Path(sys.argv[1])
-
-    try:
-        data = ocr_scontrino(image_path)
-    except Exception as exc:
-        print(f"Errore: {exc}")
-        sys.exit(1)
-
-    output_path = save_transcription(data, image_path)
-
-    print(json.dumps(data, ensure_ascii=False, indent=2))
-    print(f"\nSalvato in: {output_path}")
+def main():
+    from scripts.processa_cartella import build_images_by_id, is_supported_image
+    from scripts.processa_scontrino import trascrivi_scontrino
+    parser = argparse.ArgumentParser(description="OCR delle sole foto prive di trascrizione")
+    add_selection(parser)
+    parser.add_argument("--ripeti-ocr", action="store_true",
+                        help="Ripete a pagamento anche gli OCR già presenti")
+    args = parser.parse_args()
+    paths = selected_paths(parser, args, lambda: sorted(
+        p for p in (PROJECT_ROOT / "scontrini_originali").iterdir() if is_supported_image(p)))
+    build_images_by_id(paths)
+    if not all(is_supported_image(p) for p in paths):
+        parser.error("Immagine assente o formato non supportato")
+    for path in paths:
+        print(trascrivi_scontrino(path, repeat=args.ripeti_ocr)["transcription_path"])
 
 
 if __name__ == "__main__":

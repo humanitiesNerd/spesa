@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import csv
+from decimal import Decimal
+from scripts.identita import add_selection, aliases, fingerprint, registry, select_records, selection_dir
 from datetime import date
 from pathlib import Path
 
@@ -96,7 +99,12 @@ def parse_args() -> argparse.Namespace:
         ),
     )
 
+    add_selection(parser, paths=False)
+    parser.add_argument("--input", type=Path, default=ITEMS_CSV)
+    parser.add_argument("--preserva-mapping", action="store_true")
     args = parser.parse_args()
+    if args.id and args.tutti:
+        parser.error("--id esclude --tutti")
 
     if (
         args.from_date is not None
@@ -146,6 +154,10 @@ def normalize_automatic_items(items: pd.DataFrame) -> pd.DataFrame:
     for column in ("description_norm", "category", "function"):
         if column not in normalized.columns:
             normalized[column] = pd.NA
+
+    for field in ("payment_date", "competence_date"):
+        if field in normalized.columns:
+            normalized[field] = normalized[field].fillna(normalized["receipt_date"])
 
     if "payment_date" not in normalized.columns:
         normalized["payment_date"] = normalized["receipt_date"]
@@ -266,6 +278,23 @@ def load_manual_items(path: Path | None = None) -> pd.DataFrame:
             f"Mancano colonne in {path}: {sorted(missing)}"
         )
 
+    db = registry(path.parent.parent)
+    if db["migrated"]:
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        if len(rows) != len(manual):
+            raise ValueError(f"{path}: righe CSV ambigue")
+        active = []
+        for i, row in enumerate(rows):
+            key = f"{row['receipt_id']}:{row['line_index']}"
+            if key not in db["migrated"]:
+                active.append(i)
+            elif db["migrated"][key] != fingerprint(row):
+                raise ValueError(f"Riga storica migrata modificata: {key}")
+        manual = manual.iloc[active].copy()
+    index = aliases(db)
+    for field in ("receipt_id", "replaces_receipt_id"):
+        manual[field] = manual[field].replace(index)
     manual = manual[
         manual["status"].astype("string").str.strip().eq("ok")
     ].copy()
@@ -321,6 +350,15 @@ def merge_manual_items(
     replacement_ids.discard("")
 
     merged_automatic = automatic_items.copy()
+    if "row_type" in merged_automatic:
+        discounts = merged_automatic[merged_automatic.row_type == "receipt_discount"]
+        for discount in discounts.itertuples():
+            rid = discount.receipt_id
+            possible = ((manual_items.receipt_id == rid)
+                        & (manual_items.source_type == "receipt_adjustment")
+                        & (manual_items.net_amount == discount.net_amount))
+            if possible.any():
+                raise ValueError(f"{rid}: controllare la rettifica manuale dello sconto globale")
 
     if replacement_ids:
         before = len(merged_automatic)
@@ -432,13 +470,14 @@ def has_value(value: object) -> bool:
     return pd.notna(value) and str(value).strip() != ""
 
 
-def load_mapping() -> pd.DataFrame:
-    mapping = pd.read_csv(MAPPING_CSV)
+def load_mapping(path=None) -> pd.DataFrame:
+    path = path or MAPPING_CSV
+    mapping = pd.read_csv(path)
 
     missing_columns = REQUIRED_MAPPING_COLUMNS - set(mapping.columns)
     if missing_columns:
         raise ValueError(
-            f"{MAPPING_CSV} non contiene le colonne richieste: "
+            f"{path} non contiene le colonne richieste: "
             f"{sorted(missing_columns)}"
         )
 
@@ -471,6 +510,7 @@ def apply_mapping(items: pd.DataFrame, mapping: pd.DataFrame) -> pd.DataFrame:
 
     enriched = items.merge(
         mapping_for_merge,
+        validate="many_to_one",
         on="description_raw",
         how="left",
     )
@@ -533,11 +573,12 @@ def apply_mapping(items: pd.DataFrame, mapping: pd.DataFrame) -> pd.DataFrame:
     return enriched.drop(columns=columns_to_drop)
 
 
-def apply_quantity_overrides(items: pd.DataFrame) -> pd.DataFrame:
-    if not QUANTITY_OVERRIDES_CSV.exists():
+def apply_quantity_overrides(items: pd.DataFrame, path=None, *, reference=None) -> pd.DataFrame:
+    path = path or QUANTITY_OVERRIDES_CSV
+    if not path.exists():
         return items
 
-    overrides = pd.read_csv(QUANTITY_OVERRIDES_CSV)
+    overrides = pd.read_csv(path)
 
     required_columns = {
         "receipt_id",
@@ -550,7 +591,7 @@ def apply_quantity_overrides(items: pd.DataFrame) -> pd.DataFrame:
     missing = required_columns - set(overrides.columns)
     if missing:
         raise ValueError(
-            f"Mancano colonne in {QUANTITY_OVERRIDES_CSV}: {sorted(missing)}"
+            f"Mancano colonne in {path}: {sorted(missing)}"
         )
 
     valid_overrides = overrides[
@@ -560,6 +601,27 @@ def apply_quantity_overrides(items: pd.DataFrame) -> pd.DataFrame:
     if valid_overrides.empty:
         return items
 
+    index = aliases(registry(path.parent.parent))
+    valid_overrides["receipt_id"] = valid_overrides.receipt_id.astype(str).replace(index)
+    if valid_overrides.duplicated(["receipt_id", "line_index"]).any():
+        raise ValueError("Rettifiche quantità duplicate dopo la risoluzione degli identificativi")
+    context = items if reference is None else reference
+    for _, row in valid_overrides.iterrows():
+        group = context.loc[context.receipt_id == row.receipt_id]
+        if group.empty:
+            continue
+        candidates = group.loc[group.line_index == row.line_index]
+        # Non basta l'indice. Due confezioni possono avere la stessa descrizione.
+        description = row.get("description_raw")
+        valid = len(candidates) == 1 and has_value(description)
+        if valid:
+            matches = group[group.description_raw == description]
+            if has_value(row.get("net_amount")):
+                net = Decimal(str(row.net_amount).replace(",", "."))
+                matches = matches[matches.net_amount.map(lambda value: Decimal(str(value)) == net)]
+            valid = len(matches) == 1 and matches.index[0] == candidates.index[0]
+        if not valid:
+            raise ValueError(f"Rettifica quantità da verificare: {row.receipt_id} riga {row.line_index}")
     valid_overrides = valid_overrides[
         [
             "receipt_id",
@@ -760,17 +822,30 @@ def print_reports(enriched: pd.DataFrame) -> None:
 
 
 def main() -> None:
-    args = parse_args()
+    enrich(parse_args())
 
+
+def enrich(args, *, root=None):
+    source = getattr(args, "input", ITEMS_CSV)
+    ids = getattr(args, "id", None)
     automatic_items = pd.read_csv(
-        ITEMS_CSV,
-        dtype={"receipt_id": "string"},
+        source,
+        dtype={"receipt_id": "string", "legacy_line_index": "Int64", "supporting_document": "string"},
     )
     automatic_items = normalize_automatic_items(automatic_items)
 
-    snapshot = snapshot_or_partial(ITEMS_CSV, frame_records(automatic_items))
-    manual_items = load_manual_items()
-    inventory = apply_manual_handling(snapshot["receipts"], frame_records(manual_items))
+    snapshot = snapshot_or_partial(source, frame_records(automatic_items))
+    manual_items = load_manual_items(root / "data/manual_items.csv" if root else None)
+    records = select_records(snapshot["receipts"], ids)
+    partial = bool(ids) or source.resolve() != (root / "exports/items.csv" if root else ITEMS_CSV).resolve()
+    if partial:
+        allowed = {key for r in records for key in [r["receipt_id"], *r["item_receipt_ids"]]}
+        automatic_items = automatic_items[automatic_items.receipt_id.isin(allowed)]
+        if not manual_items.empty:
+            manual_items = manual_items[manual_items.receipt_id.isin(allowed)
+                                        | manual_items.replaces_receipt_id.isin(allowed)]
+        snapshot["inventory_complete"] = False
+    inventory = apply_manual_handling(records, frame_records(manual_items))
     support_ids = {r["receipt_id"] for r in inventory if r["role"] == "documento_supporto"}
     automatic_items = automatic_items[
         ~automatic_items["receipt_id"].astype(str).isin(support_ids)
@@ -786,11 +861,26 @@ def main() -> None:
         date_basis=args.date_basis,
     )
 
-    mapping = load_mapping()
-    mapping = update_mapping_with_missing_items(items, mapping)
+    mapping = load_mapping(root / "data/product_mapping.csv" if root else None)
 
     enriched = apply_mapping(items, mapping)
-    enriched = apply_quantity_overrides(enriched)
+    if "row_type" in items:
+        fixed = items.row_type.eq("receipt_discount")
+        if "legacy_line_index" in items:
+            fixed |= items.legacy_line_index.notna()
+        for col in ("description_norm", "category", "function"):
+            enriched.loc[fixed.to_numpy(), col] = items.loc[fixed, col].to_numpy()
+    enriched = apply_quantity_overrides(
+        enriched, root / "data/item_quantity_overrides.csv" if root else None, reference=all_items,
+    )
+    if not root and not partial and not getattr(args, "preserva_mapping", False):
+        mapping = update_mapping_with_missing_items(items, mapping)
+        # Anche la prima esportazione di una nuova voce usa i riferimenti appena inseriti.
+        if len(mapping) > 0 and "reference_quantity" in mapping:
+            for column in ("reference_quantity", "reference_unit", "normalized_automatically"):
+                if column in enriched and column in mapping:
+                    values = mapping.set_index("pattern")[column]
+                    enriched[column] = enriched[column].fillna(enriched.description_raw.map(values))
 
     enriched["description_norm"] = enriched["description_norm"].fillna(
         enriched["description_raw"]
@@ -808,7 +898,11 @@ def main() -> None:
         date_basis=args.date_basis,
     )
 
-    output_csv.parent.mkdir(exist_ok=True)
+    if root:
+        output_csv = root / "exports" / output_csv.name
+    if partial:
+        output_csv = selection_dir(output_csv, inventory) / output_csv.name
+    output_csv.parent.mkdir(parents=True, exist_ok=True)
     enriched.to_csv(output_csv, index=False)
     selection = selection_filter(
         frame_records(all_items), frame_records(items), stage="arricchimento",
@@ -844,6 +938,8 @@ def main() -> None:
     print(f"Salvato: {output_csv}")
     print(f"Righe aggregate tramite mapping: {mapped_count}/{total_count}")
 
+    if root:
+        return
     print_manual_summary(enriched)
     print_reports(enriched)
 

@@ -1,5 +1,8 @@
 from pathlib import Path
+import argparse
 import sys
+from scripts.identita import EDIT, ROOT, aliases, group_keys, registry, resolve
+from scripts.editabili import prepare, process_copy, group_digest, read_json
 
 from scripts.group_receipt_transcriptions import (
     DEFAULT_OUTPUT_DIR as DEFAULT_RECOMPOSED_DIR,
@@ -7,6 +10,7 @@ from scripts.group_receipt_transcriptions import (
 )
 from scripts.ocr_scontrino import TRANSCRIPTIONS_DIR
 from scripts.processa_scontrino import (
+    archive_paths,
     processa_scontrino,
     processa_trascrizione,
     trascrivi_scontrino,
@@ -95,11 +99,14 @@ def processa_cartella(
     transcriptions_dir: Path | None = None,
     recomposed_dir: Path | None = None,
     parsed_dir: Path | None = None,
+    selected_images: list[Path] | None = None,
+    manual_paths: list[Path] | None = None,
 ) -> dict:
-    if not input_dir.exists():
+    manual_only = selected_images == [] and bool(manual_paths)
+    if not input_dir.exists() and not manual_only:
         raise FileNotFoundError(f"Cartella non trovata: {input_dir}")
 
-    if not input_dir.is_dir():
+    if not input_dir.is_dir() and not manual_only:
         raise NotADirectoryError(f"Non è una cartella: {input_dir}")
 
     active_groups_dir = DEFAULT_GROUPS_DIR if groups_dir is None else groups_dir
@@ -111,15 +118,21 @@ def processa_cartella(
     )
     active_parsed_dir = PARSED_DIR if parsed_dir is None else parsed_dir
 
-    images = sorted(
+    root = active_parsed_dir.parent
+    db = registry(root)
+    lookup = aliases(db)
+    folders = (active_transcriptions_dir, active_parsed_dir, active_groups_dir)
+    selected = None if selected_images is None else {p.resolve() for p in selected_images}
+    supports = {r["support"]["id"] for r in db["receipts"].values() if "support" in r}
+    images = [] if manual_only else sorted(
         path
         for path in input_dir.iterdir()
-        if is_supported_image(path)
+        if is_supported_image(path) and path.stem not in supports
     )
     images_by_id = build_images_by_id(images)
     images_by_name = {image.name: image for image in images}
 
-    registry = load_receipt_groups(
+    groups = load_receipt_groups(
         groups_dir=active_groups_dir,
         transcriptions_dir=active_transcriptions_dir,
         require_transcriptions=False,
@@ -128,7 +141,7 @@ def processa_cartella(
     groups_with_images: list[tuple[ReceiptGroup, list[Path | None]]] = []
     grouped_image_paths: set[Path] = set()
 
-    for group in registry:
+    for group in groups:
         fragment_images = group_image_paths(
             group,
             images_by_id=images_by_id,
@@ -137,6 +150,8 @@ def processa_cartella(
         present_images = [
             image for image in fragment_images if image is not None
         ]
+        if selected is not None and not any(p.resolve() in selected for p in present_images):
+            continue
         if not present_images:
             continue
 
@@ -153,16 +168,31 @@ def processa_cartella(
         if image_path in grouped_image_paths:
             continue
 
-        output_path = parsed_output_path(image_path, active_parsed_dir)
-
-        if output_path.exists():
-            results["saltati"].append(str(image_path))
-            print(f"SKIP  {image_path} -> già parsato")
+        if selected is not None and image_path.resolve() not in selected:
             continue
-
+        rid = lookup.get(image_path.stem)
+        source = active_transcriptions_dir / f"{image_path.stem}.json"
+        copy = root / EDIT / f"ocr_{rid}.json"
+        if (not rid and parsed_output_path(image_path, active_parsed_dir).exists()
+                and (not db["receipts"] or not source.exists())):
+            results["saltati"].append(str(image_path))
+            reason = "inizializzare con prepara_editabili" if source.exists() else "trascrizione mancante"
+            print(f"SKIP {image_path}: archivio storico, {reason}")
+            continue
         try:
-            print(f"OCR   {image_path}")
-            result = processa_scontrino(image_path)
+            if source.exists():
+                copy = prepare(root, source)
+                result = process_copy(copy, automatic=True, output_dir=active_parsed_dir)
+                result["transcription_path"] = source
+            elif rid:
+                result = process_copy(copy, automatic=True, output_dir=active_parsed_dir)
+                result["transcription_path"] = source
+            else:
+                with archive_paths(*folders):
+                    result = processa_scontrino(image_path)
+            if result.get("reused"):
+                results["saltati"].append(str(image_path))
+                continue
 
             results["processati"].append({
                 "tipo": "singolo",
@@ -184,14 +214,17 @@ def processa_cartella(
             print(f"FAIL  {image_path}: {exc}")
 
     for group, fragment_images in groups_with_images:
-        canonical_output = grouped_parsed_output_path(
-            group.receipt_id,
-            active_parsed_dir,
-        )
-
-        if canonical_output.exists():
+        try:
+            rid = resolve(group_keys(group), lookup)
+        except ValueError as exc:
+            results["falliti"].append({"tipo": "gruppo", "input": str(group.manifest_path),
+                                        "errore": str(exc)})
+            print(exc)
+            continue
+        if (not rid and grouped_parsed_output_path(group.receipt_id, active_parsed_dir).exists()
+                and (not db["receipts"] or not all(f.transcription_path.exists() for f in group.fragments))):
             results["saltati"].append(f"gruppo:{group.receipt_id}")
-            print(f"SKIP  gruppo {group.receipt_id} -> già parsato")
+            print(f"SKIP {group.receipt_id}: archivio storico, inizializzare con prepara_editabili")
             continue
 
         missing_fragments = [
@@ -232,8 +265,11 @@ def processa_cartella(
                         f"SKIP  {image_path} -> trascrizione già presente"
                     )
                 else:
+                    if rid and fragment.fragment_id in lookup:
+                        raise ValueError(f"{fragment.fragment_id}: trascrizione mancante, OCR esplicito richiesto")
                     print(f"OCR   {image_path} -> gruppo {group.receipt_id}")
-                    transcription_result = trascrivi_scontrino(image_path)
+                    with archive_paths(*folders, group):
+                        transcription_result = trascrivi_scontrino(image_path)
                     produced_path = Path(
                         transcription_result["transcription_path"]
                     )
@@ -246,12 +282,22 @@ def processa_cartella(
 
                 transcription_paths.append(fragment.transcription_path)
 
-            recomposed_path = compose_receipt_group(
-                group,
-                originals_dir=input_dir,
-                output_dir=active_recomposed_dir,
-            )
-            parsed_result = processa_trascrizione(recomposed_path)
+            recomposed_path = active_recomposed_dir / f"{group.receipt_id}.json"
+            known = None
+            if recomposed_path.exists():
+                known = read_json(recomposed_path).get("group_sha256")
+                previous = root / EDIT / f"ocr_{rid}.json"
+                if known is None and rid and previous.is_file():
+                    known = read_json(previous).get("group_sha256")
+            if known != group_digest(group):
+                recomposed_path = compose_receipt_group(
+                    group, originals_dir=input_dir, output_dir=active_recomposed_dir,
+                )
+            with archive_paths(*folders, group):
+                parsed_result = processa_trascrizione(recomposed_path)
+            if parsed_result.get("reused"):
+                results["saltati"].append(f"gruppo:{group.receipt_id}")
+                continue
 
             results["processati"].append({
                 "tipo": "gruppo",
@@ -274,6 +320,24 @@ def processa_cartella(
                 "errore": str(exc),
             })
             print(f"FAIL  gruppo {group.receipt_id}: {exc}")
+
+    if manual_paths is None:
+        manual_paths = sorted((root / EDIT).glob("manual_*.json")) if selected is None else []
+    for path in dict.fromkeys(manual_paths):
+        try:
+            if path.resolve().parent != (root / EDIT).resolve() or not path.name.startswith("manual_"):
+                raise ValueError(f"{path}: indicare una copia manuale di questo archivio")
+            result = process_copy(path, automatic=True, output_dir=active_parsed_dir)
+            if result["reused"]:
+                results["saltati"].append(str(path))
+            else:
+                results["processati"].append({
+                    "tipo": "manuale", "input": str(path), "parsed": str(result["parsed_path"]),
+                    "match_totale": result["parsed"]["validation"]["match_total"],
+                })
+        except (ValueError, OSError) as exc:
+            print(f"FAIL {path}: {exc}")
+            results["falliti"].append({"tipo": "manuale", "input": str(path), "errore": str(exc)})
 
     results["qualita"] = build_inventory(
         parsed_dir=active_parsed_dir, groups_dir=active_groups_dir,
@@ -314,22 +378,36 @@ def print_summary(results: dict) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        print("Uso: python -m scripts.processa_cartella <cartella_scontrini>")
-        sys.exit(1)
-
-    input_dir = Path(sys.argv[1])
-
-    try:
-        results = processa_cartella(input_dir)
-    except Exception as exc:
-        print(f"Errore: {exc}")
-        sys.exit(1)
-
+    parser = argparse.ArgumentParser(description="Elabora una cartella o una selezione di foto")
+    parser.add_argument("percorsi", type=Path, nargs="*")
+    parser.add_argument("--tutti", action="store_true")
+    parser.add_argument("--manuali", type=Path, nargs="+")
+    args = parser.parse_args()
+    if args.tutti and (args.percorsi or args.manuali):
+        parser.error("--tutti esclude la selezione esplicita")
+    if not (args.tutti or args.percorsi or args.manuali):
+        parser.error("Indicare cartella, foto, --manuali o --tutti")
+    folder = ROOT / "scontrini_originali"
+    images = None
+    if args.tutti and not folder.exists():
+        images = []
+        args.manuali = sorted((ROOT / EDIT).glob("manual_*.json"))
+    if len(args.percorsi) == 1 and args.percorsi[0].is_dir():
+        folder = args.percorsi[0]
+    elif not args.tutti:
+        images = args.percorsi
+        if images:
+            folder = images[0].parent
+            if any(not is_supported_image(p) or p.parent != folder for p in images):
+                parser.error("Indicare foto esistenti della stessa cartella")
+    results = processa_cartella(folder, selected_images=images, manual_paths=args.manuali)
     print_summary(results)
-    quality_path = PARSED_DIR.parent / "exports" / "receipt_status.csv"
-    write_inventory_csv(quality_path, results["qualita"])
-    print(f"Inventario completo salvato: {quality_path}")
+    if folder.resolve() == (ROOT / "scontrini_originali").resolve():
+        quality_path = PARSED_DIR.parent / "exports" / "receipt_status.csv"
+        write_inventory_csv(quality_path, results["qualita"])
+        print(f"Inventario delle fonti salvato: {quality_path}")
+    if results["falliti"]:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

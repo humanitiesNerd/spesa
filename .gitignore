@@ -57,3 +57,8 @@ data/manual_items.csv
 # File locali accidentali
 #list.txt
 *:Zone.Identifier
+
+# Documenti editabili, identità, supporti e copie di ripristino locali
+/trascrizioni_editabili/
+/.spesa/
+/.spesa_migrazioni/

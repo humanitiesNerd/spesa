@@ -297,4 +297,18 @@ def load_receipt_groups(
                 f"sia frammento di {owner_receipt_id!r} ({owner_path})."
             )
 
+    # Anche i nomi espliciti di foto e trascrizioni fanno parte della relazione.
+    owners = dict(by_receipt_id)
+    for group in groups:
+        for fragment in group.fragments:
+            names = {fragment.fragment_id, fragment.transcription_path.stem}
+            if fragment.image_name:
+                names.add(Path(fragment.image_name).stem)
+            for name in names:
+                owner = owners.setdefault(name, group.manifest_path)
+                if owner != group.manifest_path:
+                    raise ReceiptGroupError(f"Fonte {name!r} in conflitto fra {owner} e {group.manifest_path}")
+        shots = [Path(f.image_name).stem if f.image_name else f.fragment_id for f in group.fragments]
+        if len(set(shots)) != len(shots):
+            raise ReceiptGroupError(f"{group.receipt_id}: scatti duplicati")
     return ReceiptGroupRegistry(groups=groups)
